@@ -70,7 +70,7 @@ export function apply(ctx: Context): void {
       const controller = new AbortController()
       const agent: AgentHandle = {
         id,
-        session: ctx.sessions.create(id),
+        session: ctx.sessions.get(id) ?? ctx.sessions.create(id),
         controller,
         cancel() {
           agent.controller.abort()

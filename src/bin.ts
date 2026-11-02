@@ -26,6 +26,8 @@ interface PackageJson {
 
 interface Args {
   patch?: string
+  session?: string
+  sessionDir?: string
   help: boolean
   version: boolean
   prompt: string[]
@@ -47,6 +49,16 @@ function parseArgs(argv: string[]): Args {
       if (!value) throw new Error('--patch requires a file path')
       args.patch = value
     } else if (arg.startsWith('--patch=')) args.patch = arg.slice('--patch='.length)
+    else if (arg === '--session') {
+      const value = argv[++index]
+      if (!value) throw new Error('--session requires an id')
+      args.session = value
+    } else if (arg.startsWith('--session=')) args.session = arg.slice('--session='.length)
+    else if (arg === '--session-dir') {
+      const value = argv[++index]
+      if (!value) throw new Error('--session-dir requires a directory')
+      args.sessionDir = value
+    } else if (arg.startsWith('--session-dir=')) args.sessionDir = arg.slice('--session-dir='.length)
     else args.prompt.push(arg)
   }
   return args
@@ -57,9 +69,11 @@ function usage(): string {
     'Usage: dsh-mini [options] [prompt...]',
     '',
     'Options:',
-    '  -p, --patch <file>  insert extra composition rows from a YAML patch',
-    '  -h, --help          show this help',
-    '  -v, --version       print the package version',
+    '  -p, --patch <file>     insert extra composition rows from a YAML patch',
+    '  --session <id>         resume or name a session; enables JSONL persistence',
+    '  --session-dir <dir>    session directory for --session (default .local/sessions)',
+    '  -h, --help             show this help',
+    '  -v, --version          print the package version',
     '',
     'Without a prompt, starts a REPL, or reads stdin when not a TTY.',
   ].join('\n')
@@ -96,6 +110,20 @@ function readPatchRows(path: string): unknown[] {
   const document: unknown = parse(readFileSync(path, 'utf8'))
   if (!Array.isArray(document)) throw new Error(`${path}: patch file must be a top-level array`)
   return document
+}
+
+/** Entry names declared by a patch, used to avoid mounting session-jsonl twice. */
+function patchEntryNames(rows: unknown[]): string[] {
+  const names: string[] = []
+  for (const row of rows) {
+    const insert = (row as { insert?: unknown } | null)?.insert
+    if (!Array.isArray(insert)) continue
+    for (const entry of insert) {
+      const name = (entry as { name?: unknown } | null)?.name
+      if (typeof name === 'string') names.push(name)
+    }
+  }
+  return names
 }
 
 /** Resolve bundle names next to the running entry point (src or lib). */
@@ -178,17 +206,37 @@ async function main(): Promise<number> {
     return 0
   }
 
+  if (args.sessionDir && !args.session) throw new Error('--session-dir requires --session')
+
   loadEnvFile(resolve(process.cwd(), '.env'))
 
   const bundlePath = packageJson.dshMini?.bundle?.patch
   if (!bundlePath) throw new Error('package.json is missing dshMini.bundle.patch')
 
   const ctx = await mount()
-  await insertRows(ctx, readPatchRows(resolve(packageRoot, bundlePath)), bundlePath)
-  if (args.patch) await insertRows(ctx, readPatchRows(resolve(process.cwd(), args.patch)), args.patch)
+  const bundleRows = readPatchRows(resolve(packageRoot, bundlePath))
+  const patchRows = args.patch ? readPatchRows(resolve(process.cwd(), args.patch)) : []
+  await insertRows(ctx, bundleRows, bundlePath)
+  if (args.patch) await insertRows(ctx, patchRows, args.patch)
+  if (
+    args.session &&
+    !patchEntryNames([...bundleRows, ...patchRows]).some((name) => name.endsWith('/session-jsonl'))
+  ) {
+    await insertRows(
+      ctx,
+      [{
+        insert: [{
+          id: 'session-jsonl',
+          name: 'dsh-mini/session-jsonl',
+          config: { dir: args.sessionDir ?? '.local/sessions' },
+        }],
+      }],
+      '--session',
+    )
+  }
   requireServices(ctx)
 
-  const agent = ctx.agents.create()
+  const agent = ctx.agents.create(args.session ? { id: args.session } : undefined)
   let prompt = args.prompt.join(' ')
 
   if (!prompt && !process.stdin.isTTY) {

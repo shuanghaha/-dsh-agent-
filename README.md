@@ -5,7 +5,7 @@
 > **当前状态：Phase 1–6 已实现。**
 > CLI 通过 `@cordisjs/plugin-loader` 装载组合：`cordis.patch.yml` 的 `insert`
 > 行被逐条插入空入口树。`session` 默认仍是内存实现；`session-jsonl` 提供
-> 可选的 JSONL 持久化，通过 `--patch` 挂载。
+> 可选的 JSONL 持久化。`--session <id>` 自动挂载它并恢复同名会话。
 
 ## 核心约定
 
@@ -101,9 +101,14 @@ pnpm install
 pnpm build      # tsc：src/*.ts -> lib/（使用 lib/bin.js 时需要）
 pnpm typecheck  # 检查 src/ 与 tests/
 pnpm dsh-mini "summarize README.md"   # 需要 DEEPSEEK_API_KEY
+pnpm dsh-mini --session work "hello"  # 持久化到 .local/sessions，可用同一 id 续聊
 pnpm dsh-mini                         # TTY 下进入 REPL；管道输入时读 stdin
 node --import tsx --test tests/cli.spec.ts
 ```
+
+`--session <id>` 会把该次运行挂到 `<id>` 上：目录里已有同名会话时先重放历史，
+否则新建；`--session-dir` 可改写默认的 `.local/sessions`。若自定义 patch 已经
+挂载了 `session-jsonl`，CLI 不会重复挂载。
 
 `pnpm dsh-mini` 直接用 tsx 运行 `src/bin.ts`。CLI 会把组合里的
 `dsh-mini/<模块>` 解析到与入口同目录的源码或构建产物，因此开发时无需先 build。
@@ -171,6 +176,7 @@ API key 只从环境变量读取，不写入 `cordis.patch.yml`，也不进入 s
 - [x] 组合测试：`cordis.patch.yml` 的每一行都能解析到 `dsh-mini/<文件>`
 - [x] tool schema golden tests、session replay 测试
 - [x] README 的 Model Experience 一节（模型实际看到什么）
+- [x] CLI `--session <id>` 跨进程恢复：挂载持久化、重放历史后继续同一 turn
 
 默认组合不挂载 `session-jsonl`，因为它对一次性 CLI 运行没有收益。需要持久化时，
 在自定义 patch 文件里追加一行并用 `--patch` 传入：

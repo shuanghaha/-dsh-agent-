@@ -6,7 +6,7 @@ import * as systemPrompt from '../src/system-prompt.ts'
 import * as toolWeb from '../src/tool-web.ts'
 import * as tools from '../src/tools.ts'
 import * as web from '../src/web.ts'
-import { createProvider as createFetchProvider, assertAllowedUrl, htmlToMarkdown, isPrivateAddress } from '../src/web-fetch-http.ts'
+import { createProvider as createFetchProvider, assertAllowedUrl, guardedLookup, htmlToMarkdown, isPrivateAddress } from '../src/web-fetch-http.ts'
 import { createProvider as createTavilyProvider } from '../src/web-tavily.ts'
 
 test('web service 选择 provider 并在缺失时报 unavailable', async () => {
@@ -65,16 +65,35 @@ test('URL 筛选拒绝危险目标', async () => {
   assert.equal((await assertAllowedUrl('https://8.8.8.8/', false)).hostname, '8.8.8.8')
 })
 
-test('HTML 转 markdown 去除脚本并保留结构', () => {
+test('HTML 转 markdown 去除脚本与样板并保留结构', () => {
   const { title, text } = htmlToMarkdown(
     '<html><head><title>Hello &amp; World</title><script>bad()</script></head>' +
-      '<body><h1>Head</h1><p>Use <a href="https://example.com">this</a>.</p></body></html>',
+      '<body><nav>menu</nav><h1>Head</h1><p>Use <a href="https://example.com">this</a>.</p>' +
+      '<footer>foot</footer></body></html>',
   )
   assert.equal(title, 'Hello & World')
   assert.match(text, /# Head/)
   assert.match(text, /\[this\]\(https:\/\/example\.com\)/)
   assert.doesNotMatch(text, /bad\(\)/)
   assert.doesNotMatch(text, /<script/)
+  assert.doesNotMatch(text, /menu|foot/)
+})
+
+test('连接时 lookup 复核私网地址', async () => {
+  await new Promise<void>((resolve, reject) => {
+    guardedLookup(false)('localhost', { all: false }, (error) => {
+      if (!error) reject(new Error('expected private address rejection'))
+      else if (!/blocked private address/.test(error.message)) reject(error)
+      else resolve()
+    })
+  })
+  const addresses = await new Promise<Array<{ address: string }>>((resolve, reject) => {
+    guardedLookup(true)('localhost', { all: true }, (error, address) => {
+      if (error) reject(error)
+      else resolve(address as Array<{ address: string }>)
+    })
+  })
+  assert.ok(addresses.length > 0)
 })
 
 test('Tavily provider 映射结果并归一化错误', async () => {

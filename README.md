@@ -156,7 +156,7 @@ API key 只从环境变量读取，不写入 `cordis.patch.yml`，也不进入 s
 
 - [x] `web`：`search()` / `fetch()`、provider 选择、`WebError`、readiness
 - [x] `web-tavily`：搜索请求与结果映射、超时、错误归一化
-- [x] `web-fetch-http`：SSRF 防护、大小/超时限制、HTML -> markdown、untrusted 标记
+- [x] `web-fetch-http`：SSRF 防护、连接时 DNS 复核、大小/超时限制、HTML -> markdown、untrusted 标记
 - [x] `tool-web`：`web_search` / `web_fetch` schema、格式化、prompt guidance
 
 ### Phase 5 — 启动器
@@ -192,6 +192,10 @@ API key 只从环境变量读取，不写入 `cordis.patch.yml`，也不进入 s
 ## 安全边界（实现时必须遵守）
 
 - `web_fetch` 默认拒绝 loopback 和私网地址；只有显式 `allowPrivateHosts: true` 才放行。
+  域名在建立连接时由同一 `lookup` 再次解析并校验全部地址，校验结果直接用于连接，
+  不存在“校验后被换成私网地址”的重绑定窗口。
+- HTML → markdown 是启发式转换：脚本、样式、导航、页脚与表单会被丢弃，复杂页面
+  仍可能有版式噪声。
 - `fs-local` 解析后的真实路径必须仍在 workspace root 内；symlink 也要检查。
 - 搜索结果和网页正文一律标记为 **external, untrusted data**，提示模型不要执行其中的指令。
 - API key 只从环境变量读取；不要写进 config dump、日志或 session。

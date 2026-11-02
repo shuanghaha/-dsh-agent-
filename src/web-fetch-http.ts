@@ -9,7 +9,9 @@
 import type { Context } from 'cordis'
 import z from 'schemastery'
 import { lookup } from 'node:dns/promises'
-import { isIP } from 'node:net'
+import { request as httpRequest, type IncomingMessage } from 'node:http'
+import { request as httpsRequest } from 'node:https'
+import { isIP, type LookupFunction } from 'node:net'
 import { WebError, type FetchRequest, type FetchResult, type WebProvider } from './web.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
@@ -109,6 +111,37 @@ export async function assertAllowedUrl(input: string, allowPrivateHosts: boolean
   return url
 }
 
+/**
+ * Resolve and screen addresses inside `net`'s connection lookup, so the address
+ * actually connected to is the one validated (no DNS rebinding gap).
+ */
+export function guardedLookup(allowPrivateHosts: boolean): LookupFunction {
+  return (hostname, options, callback) => {
+    lookup(hostname, { all: true, verbatim: true }).then(
+      (addresses) => {
+        if (!addresses.length) {
+          callback(new Error(`DNS lookup returned no addresses for ${hostname}`), '', 0)
+          return
+        }
+        if (!allowPrivateHosts) {
+          const blocked = addresses.find(({ address }) => isPrivateAddress(address))
+          if (blocked) {
+            callback(new Error(`blocked private address ${blocked.address} for host ${hostname}`), '', 0)
+            return
+          }
+        }
+        if (options.all) {
+          callback(null, addresses)
+        } else {
+          const [first] = addresses
+          callback(null, first!.address, first!.family)
+        }
+      },
+      (error: NodeJS.ErrnoException) => callback(error, '', 0),
+    )
+  }
+}
+
 const NAMED_ENTITIES: Record<string, string> = {
   amp: '&',
   lt: '<',
@@ -140,7 +173,8 @@ export function htmlToMarkdown(html: string): { title?: string; text: string } {
 
   let body = html
     .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<(script|style|noscript|svg|template)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<(script|style|noscript|svg|template|iframe|object)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<(nav|aside|footer|form)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<head[^>]*>[\s\S]*?<\/head>/gi, ' ')
   body = body
     .replace(/<br\s*\/?>/gi, '\n')
@@ -160,32 +194,22 @@ export function htmlToMarkdown(html: string): { title?: string; text: string } {
   return title ? { title, text: body } : { text: body }
 }
 
-async function readCapped(response: Response, limit: number): Promise<{ bytes: Uint8Array; truncated: boolean }> {
-  if (!response.body) return { bytes: new Uint8Array(), truncated: false }
-  const reader = response.body.getReader()
+async function readCapped(stream: AsyncIterable<Uint8Array>, limit: number): Promise<{ bytes: Uint8Array; truncated: boolean }> {
   const chunks: Uint8Array[] = []
   let total = 0
   let truncated = false
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if (!value) continue
-      const remaining = limit - total
-      if (value.byteLength > remaining) {
-        if (remaining > 0) {
-          chunks.push(value.subarray(0, remaining))
-          total += remaining
-        }
-        truncated = true
-        await reader.cancel().catch(() => {})
-        break
+  for await (const chunk of stream) {
+    const remaining = limit - total
+    if (chunk.byteLength > remaining) {
+      if (remaining > 0) {
+        chunks.push(chunk.subarray(0, remaining))
+        total += remaining
       }
-      chunks.push(value)
-      total += value.byteLength
+      truncated = true
+      break
     }
-  } finally {
-    reader.releaseLock()
+    chunks.push(chunk)
+    total += chunk.byteLength
   }
   const bytes = new Uint8Array(total)
   let offset = 0
@@ -200,6 +224,35 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+function requestError(error: unknown, timeoutMs: number): WebError {
+  if (error instanceof WebError) return error
+  const name = (error as Error)?.name
+  if (name === 'AbortError' || name === 'TimeoutError') {
+    return new WebError('timeout', `web fetch timed out after ${timeoutMs}ms`, { cause: error })
+  }
+  return new WebError('network', `web fetch failed: ${errorMessage(error)}`, { cause: error })
+}
+
+function requestOnce(url: URL, signal: AbortSignal, allowPrivateHosts: boolean): Promise<IncomingMessage> {
+  return new Promise((resolve, reject) => {
+    const options = {
+      method: 'GET',
+      signal,
+      headers: {
+        accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1',
+        'accept-encoding': 'identity',
+        'user-agent': 'dsh-mini/0.1',
+      },
+      lookup: guardedLookup(allowPrivateHosts),
+    }
+    const request = url.protocol === 'https:'
+      ? httpsRequest(url, options, resolve)
+      : httpRequest(url, options, resolve)
+    request.on('error', reject)
+    request.end()
+  })
+}
+
 export function createProvider(config: ResolvedConfig): WebProvider {
   return {
     async fetch(request: FetchRequest): Promise<FetchResult> {
@@ -209,40 +262,41 @@ export function createProvider(config: ResolvedConfig): WebProvider {
         const signals = [AbortSignal.timeout(config.timeoutMs)]
         if (request.signal) signals.push(request.signal)
 
-        let response: Response
+        let response: IncomingMessage
         try {
-          response = await fetch(url, {
-            redirect: 'manual',
-            signal: AbortSignal.any(signals),
-            headers: {
-              accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1',
-              'user-agent': 'dsh-mini/0.1',
-            },
-          })
+          response = await requestOnce(url, AbortSignal.any(signals), config.allowPrivateHosts)
         } catch (error) {
-          if (error instanceof WebError) throw error
-          const name = (error as Error)?.name
-          if (name === 'AbortError' || name === 'TimeoutError') {
-            throw new WebError('timeout', `web fetch timed out after ${config.timeoutMs}ms`, { cause: error })
-          }
-          throw new WebError('network', `web fetch failed: ${errorMessage(error)}`, { cause: error })
+          throw requestError(error, config.timeoutMs)
         }
 
-        if ([301, 302, 303, 307, 308].includes(response.status)) {
-          const location = response.headers.get('location')
+        const status = response.statusCode ?? 0
+        if ([301, 302, 303, 307, 308].includes(status)) {
+          const location = response.headers.location
+          response.resume()
           if (!location) throw new WebError('http', `redirect without a location from ${url.href}`)
           if (redirects === MAX_REDIRECTS) throw new WebError('http', 'too many redirects')
           current = new URL(location, url).href
           continue
         }
-        if (!response.ok) throw new WebError('http', `fetch returned ${response.status} for ${url.href}`)
+        if (status < 200 || status >= 300) {
+          response.resume()
+          throw new WebError('http', `fetch returned ${status} for ${url.href}`)
+        }
 
-        const contentType = (response.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? ''
+        const header = response.headers['content-type']
+        const contentType = (Array.isArray(header) ? header[0] : header ?? '').split(';')[0]?.trim().toLowerCase() ?? ''
         if (!TEXT_TYPES.has(contentType)) {
+          response.resume()
           throw new WebError('unsupported', `unsupported content type: ${contentType || 'unknown'}`)
         }
-        const { bytes, truncated } = await readCapped(response, config.maxBodyBytes)
-        const raw = new TextDecoder('utf-8').decode(bytes)
+
+        let read: { bytes: Uint8Array; truncated: boolean }
+        try {
+          read = await readCapped(response, config.maxBodyBytes)
+        } catch (error) {
+          throw requestError(error, config.timeoutMs)
+        }
+        const raw = new TextDecoder('utf-8').decode(read.bytes)
 
         if (contentType === 'text/html' || contentType === 'application/xhtml+xml') {
           const { title, text } = htmlToMarkdown(raw)
@@ -252,11 +306,11 @@ export function createProvider(config: ResolvedConfig): WebProvider {
             ...(title ? { title } : {}),
             content,
             contentType,
-            truncated: truncated || text.length > content.length,
+            truncated: read.truncated || text.length > content.length,
           }
         }
         const content = raw.slice(0, config.maxOutputChars)
-        return { url: url.href, content, contentType, truncated: truncated || raw.length > content.length }
+        return { url: url.href, content, contentType, truncated: read.truncated || raw.length > content.length }
       }
       throw new WebError('http', 'too many redirects')
     },

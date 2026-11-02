@@ -1,0 +1,92 @@
+# Complete minimal agent composition.
+#
+# The CLI inserts these rows into an empty entry tree. Keep this list as the
+# single source of truth for the default composition; do not duplicate it in
+# TypeScript.
+#
+# Ordering note: Cordis resolves `inject` dependencies by service availability,
+# but rows are kept in dependency order so the tree reads top-to-bottom.
+
+- insert:
+    # ---- model -----------------------------------------------------------
+    - id: llm
+      name: 'dsh-mini/llm'
+
+    - id: llm-deepseek
+      name: 'dsh-mini/llm-deepseek'
+      config:
+        apiKeyEnv: DEEPSEEK_API_KEY
+        baseUrl: https://api.deepseek.com
+        model: deepseek-chat
+        maxOutputTokens: 8192
+
+    # ---- session and prompt ---------------------------------------------
+    - id: session
+      name: 'dsh-mini/session'
+
+    - id: system-prompt
+      name: 'dsh-mini/system-prompt'
+      config:
+        persona: You are a helpful assistant.
+        includeRuntimeContext: true
+
+    # ---- tool registry and agent ----------------------------------------
+    - id: tools
+      name: 'dsh-mini/tools'
+
+    - id: agent
+      name: 'dsh-mini/agent'
+
+    - id: agent-loop
+      name: 'dsh-mini/agent-loop'
+      config:
+        maxSteps: 32
+
+    # ---- filesystem seam -------------------------------------------------
+    - id: fs
+      name: 'dsh-mini/fs'
+
+    - id: fs-local
+      name: 'dsh-mini/fs-local'
+      config:
+        root: .
+        maxReadBytes: 200000
+
+    - id: tool-fs
+      name: 'dsh-mini/tool-fs'
+      config:
+        read: true
+        write: true
+        edit: true
+        readMaxBytes: 200000
+        readMaxLines: 2000
+
+    # ---- web seam --------------------------------------------------------
+    - id: web
+      name: 'dsh-mini/web'
+
+    - id: web-search-tavily
+      name: 'dsh-mini/web-tavily'
+      config:
+        apiKeyEnv: TAVILY_API_KEY
+        endpoint: https://api.tavily.com/search
+        maxResults: 8
+        timeoutMs: 30000
+
+    - id: web-fetch-http
+      name: 'dsh-mini/web-fetch-http'
+      config:
+        timeoutMs: 30000
+        maxBodyBytes: 2000000
+        maxOutputChars: 200000
+        allowPrivateHosts: false
+
+    - id: tool-web
+      name: 'dsh-mini/tool-web'
+      config:
+        search: true
+        fetch: true
+        searchMaxResults: 8
+        searchTimeoutMs: 30000
+        fetchTimeoutMs: 30000
+        fetchMaxOutputChars: 200000

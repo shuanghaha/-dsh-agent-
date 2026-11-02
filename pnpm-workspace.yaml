@@ -1,0 +1,6 @@
+# This repository is a single package; this file only carries pnpm settings.
+peerDependencyRules:
+  allowedVersions:
+    typescript: '>=5 <7'
+allowBuilds:
+  esbuild: true

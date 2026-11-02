@@ -1,0 +1,22 @@
+node_modules/
+lib/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+
+# pnpm
+.pnpm-store/
+.cache/
+pnpm-debug.log
+
+# Local toolchain
+.local/
+
+# Local editor/tool state
+.vscode/
+.idea/
+CLAUDE.local.md
+tmp/

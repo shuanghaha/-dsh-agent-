@@ -1,0 +1,102 @@
+{
+  "name": "dsh-mini",
+  "description": "A minimal Cordis agent harness skeleton modeled on deepseek-harness",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@11.28.5",
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "bin": {
+    "dsh-mini": "./lib/bin.js"
+  },
+  "exports": {
+    "./session": {
+      "types": "./lib/session.d.ts",
+      "default": "./lib/session.js"
+    },
+    "./system-prompt": {
+      "types": "./lib/system-prompt.d.ts",
+      "default": "./lib/system-prompt.js"
+    },
+    "./tools": {
+      "types": "./lib/tools.d.ts",
+      "default": "./lib/tools.js"
+    },
+    "./agent": {
+      "types": "./lib/agent.d.ts",
+      "default": "./lib/agent.js"
+    },
+    "./agent-loop": {
+      "types": "./lib/agent-loop.d.ts",
+      "default": "./lib/agent-loop.js"
+    },
+    "./llm": {
+      "types": "./lib/llm.d.ts",
+      "default": "./lib/llm.js"
+    },
+    "./llm-deepseek": {
+      "types": "./lib/llm-deepseek.d.ts",
+      "default": "./lib/llm-deepseek.js"
+    },
+    "./fs": {
+      "types": "./lib/fs.d.ts",
+      "default": "./lib/fs.js"
+    },
+    "./fs-local": {
+      "types": "./lib/fs-local.d.ts",
+      "default": "./lib/fs-local.js"
+    },
+    "./tool-fs": {
+      "types": "./lib/tool-fs.d.ts",
+      "default": "./lib/tool-fs.js"
+    },
+    "./web": {
+      "types": "./lib/web.d.ts",
+      "default": "./lib/web.js"
+    },
+    "./web-tavily": {
+      "types": "./lib/web-tavily.d.ts",
+      "default": "./lib/web-tavily.js"
+    },
+    "./web-fetch-http": {
+      "types": "./lib/web-fetch-http.d.ts",
+      "default": "./lib/web-fetch-http.js"
+    },
+    "./tool-web": {
+      "types": "./lib/tool-web.d.ts",
+      "default": "./lib/tool-web.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/**/*.js",
+    "lib/**/*.d.ts",
+    "cordis.patch.yml"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc -p tsconfig.spec.json --noEmit",
+    "test": "node --import tsx --test tests/*.spec.ts",
+    "dsh-mini": "node --import tsx/esm src/bin.ts"
+  },
+  "dependencies": {
+    "@cordisjs/plugin-include": "^1.2.0",
+    "@cordisjs/plugin-loader": "^1.0.0-rc.9",
+    "cordis": "^4.0.0-rc.12",
+    "schemastery": "^3.18.0",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.1",
+    "tsx": "^4.23.13",
+    "typescript": "^6.0.3"
+  },
+  "dshMini": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

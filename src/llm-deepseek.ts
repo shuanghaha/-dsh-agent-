@@ -204,8 +204,8 @@ export function createAdapter(config: ResolvedConfig): LlmAdapter {
 export function apply(ctx: Context, config: Config): void {
   const resolved = {
     apiKeyEnv: config.apiKeyEnv ?? 'DEEPSEEK_API_KEY',
-    baseUrl: config.baseUrl ?? 'https://api.deepseek.com',
-    model: config.model ?? 'deepseek-chat',
+    baseUrl: process.env.DEEPSEEK_BASE_URL ?? config.baseUrl ?? 'https://api.deepseek.com',
+    model: process.env.DEEPSEEK_MODEL ?? config.model ?? 'deepseek-chat',
     maxOutputTokens: config.maxOutputTokens ?? 8192,
     streamIdleTimeoutMs: config.streamIdleTimeoutMs ?? 120_000,
   }

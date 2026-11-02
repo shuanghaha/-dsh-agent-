@@ -2,17 +2,254 @@
 /**
  * `dsh-mini` launcher.
  *
- * Planned flow:
- * 1. Resolve the bundle patch declared by this package's `dshMini.bundle.patch`.
- * 2. Create a Cordis `Context` and mount the loader and include plugins.
- * 3. Apply the bundle patch, then any user overlay (Phase 5).
- * 4. Start an interactive REPL or run the prompt passed on argv.
+ * Resolves the bundle patch declared by this package, mounts the loader, inserts
+ * the bundle rows into the empty entry tree, then runs one prompt, stdin, or a
+ * REPL.
  *
  * @module dsh-mini/bin
- * TODO(phase 5): implement the loader bootstrap.
  */
 
-console.error('dsh-mini: runtime is not implemented yet (skeleton only)')
-process.exitCode = 1
+import { Context } from 'cordis'
+import Loader, { type EntryOptions } from '@cordisjs/plugin-loader'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { resolve } from 'node:path'
+import { createInterface } from 'node:readline/promises'
+import { inspect } from 'node:util'
+import { parse } from 'yaml'
+import type { AgentHandle } from './agent.ts'
 
-export {}
+interface PackageJson {
+  version?: string
+  dshMini?: { bundle?: { patch?: string } }
+}
+
+interface Args {
+  patch?: string
+  help: boolean
+  version: boolean
+  prompt: string[]
+}
+
+const packageRoot = fileURLToPath(new URL('../', import.meta.url))
+const pluginRoot = new URL('./', import.meta.url)
+const sourceMode = import.meta.url.endsWith('.ts')
+const packageJson = JSON.parse(readFileSync(resolve(packageRoot, 'package.json'), 'utf8')) as PackageJson
+
+function parseArgs(argv: string[]): Args {
+  const args: Args = { help: false, version: false, prompt: [] }
+  for (let index = 0; index < argv.length; index++) {
+    const arg = argv[index]!
+    if (arg === '--help' || arg === '-h') args.help = true
+    else if (arg === '--version' || arg === '-v') args.version = true
+    else if (arg === '--patch') {
+      const value = argv[++index]
+      if (!value) throw new Error('--patch requires a file path')
+      args.patch = value
+    } else if (arg.startsWith('--patch=')) args.patch = arg.slice('--patch='.length)
+    else args.prompt.push(arg)
+  }
+  return args
+}
+
+function usage(): string {
+  return [
+    'Usage: dsh-mini [options] [prompt...]',
+    '',
+    'Options:',
+    '  -p, --patch <file>  insert extra composition rows from a YAML patch',
+    '  -h, --help          show this help',
+    '  -v, --version       print the package version',
+    '',
+    'Without a prompt, starts a REPL, or reads stdin when not a TTY.',
+  ].join('\n')
+}
+
+/** Load KEY=VALUE pairs from .env without overriding the environment. */
+function loadEnvFile(path: string): void {
+  let text: string
+  try {
+    text = readFileSync(path, 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+    throw error
+  }
+  for (const raw of text.split('\n')) {
+    const line = raw.trim()
+    if (!line || line.startsWith('#')) continue
+    const equals = line.indexOf('=')
+    if (equals < 0) continue
+    const key = line.slice(0, equals).trim()
+    if (!key || key in process.env) continue
+    let value = line.slice(equals + 1).trim()
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1)
+    }
+    process.env[key] = value
+  }
+}
+
+function readPatchRows(path: string): unknown[] {
+  const document: unknown = parse(readFileSync(path, 'utf8'))
+  if (!Array.isArray(document)) throw new Error(`${path}: patch file must be a top-level array`)
+  return document
+}
+
+/** Resolve bundle names next to the running entry point (src or lib). */
+function remapEntry(entry: EntryOptions): EntryOptions {
+  if (typeof entry.name !== 'string') return entry
+  const match = /^dsh-mini\/(.+)$/.exec(entry.name)
+  if (!match) return entry
+  return { ...entry, name: new URL(`${match[1]}.${sourceMode ? 'ts' : 'js'}`, pluginRoot).href }
+}
+
+async function mount(): Promise<Context> {
+  const ctx = new Context()
+  ctx.baseUrl = new URL('../', import.meta.url).href
+  ctx.logger.exporter({
+    export(message) {
+      if (message.type !== 'error' && message.type !== 'warn') return
+      const detail = message.args
+        .map((arg) => (typeof arg === 'string' ? arg : inspect(arg)))
+        .join(' ')
+      process.stderr.write(`[${message.type}] ${detail}\n`)
+    },
+  })
+
+  await ctx.plugin(Loader as any, { baseUrl: ctx.baseUrl })
+  return ctx
+}
+
+async function insertRows(ctx: Context, rows: unknown[], label: string): Promise<void> {
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') throw new Error(`${label}: patch rows must be objects`)
+    const insert = (row as { insert?: unknown }).insert
+    if (!Array.isArray(insert)) throw new Error(`${label}: only "insert" patch rows are supported`)
+    for (const entry of insert) {
+      await ctx.loader.create(remapEntry(entry as EntryOptions))
+    }
+  }
+  await ctx.loader.await()
+}
+
+function requireServices(ctx: Context): void {
+  const names = ['agents', 'llm', 'sessions', 'systemPrompt', 'tools']
+  const missing = names.filter((name) => !ctx.get(name, false))
+  if (missing.length) {
+    throw new Error(`runtime did not initialize; missing services: ${missing.join(', ')}`)
+  }
+}
+
+async function runTurn(ctx: Context, agent: AgentHandle, input: string): Promise<number> {
+  let wroteText = false
+  let code = 0
+  for await (const event of ctx.agents.run(agent, input)) {
+    if (event.type === 'text-delta') {
+      process.stdout.write(event.text)
+      wroteText = true
+    } else if (event.type === 'tool-call') {
+      process.stderr.write(`[tool] ${event.toolCall.name}\n`)
+    } else if (event.type === 'tool-result' && event.isError) {
+      process.stderr.write(`[tool error] ${event.content.split('\n')[0]}\n`)
+    } else if (event.type === 'turn-end') {
+      if (wroteText) process.stdout.write('\n')
+      if (event.reason === 'error') {
+        process.stderr.write(`dsh-mini: ${event.error}\n`)
+        code = 1
+      } else if (event.reason === 'aborted') {
+        code = 130
+      }
+    }
+  }
+  return code
+}
+
+async function main(): Promise<number> {
+  const args = parseArgs(process.argv.slice(2))
+  if (args.help) {
+    process.stdout.write(`${usage()}\n`)
+    return 0
+  }
+  if (args.version) {
+    process.stdout.write(`${packageJson.version ?? 'unknown'}\n`)
+    return 0
+  }
+
+  loadEnvFile(resolve(process.cwd(), '.env'))
+
+  const bundlePath = packageJson.dshMini?.bundle?.patch
+  if (!bundlePath) throw new Error('package.json is missing dshMini.bundle.patch')
+
+  const ctx = await mount()
+  await insertRows(ctx, readPatchRows(resolve(packageRoot, bundlePath)), bundlePath)
+  if (args.patch) await insertRows(ctx, readPatchRows(resolve(process.cwd(), args.patch)), args.patch)
+  requireServices(ctx)
+
+  const agent = ctx.agents.create()
+  let prompt = args.prompt.join(' ')
+
+  if (!prompt && !process.stdin.isTTY) {
+    const chunks: Buffer[] = []
+    for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk as Uint8Array))
+    prompt = Buffer.concat(chunks).toString('utf8')
+  }
+
+  if (prompt.trim()) {
+    const onSigint = () => agent.cancel()
+    process.on('SIGINT', onSigint)
+    try {
+      return await runTurn(ctx, agent, prompt.trim())
+    } finally {
+      process.off('SIGINT', onSigint)
+    }
+  }
+
+  if (!process.stdin.isTTY) {
+    process.stderr.write(`${usage()}\n`)
+    return 1
+  }
+
+  const rl = createInterface({ input: process.stdin, output: process.stdout })
+  let active: AgentHandle | undefined
+  rl.on('SIGINT', () => {
+    if (active) active.cancel()
+    else rl.close()
+  })
+
+  try {
+    for (;;) {
+      let line: string
+      try {
+        line = await rl.question('dsh> ')
+      } catch {
+        break
+      }
+      const input = line.trim()
+      if (!input) continue
+      if (input === 'exit' || input === 'quit' || input === '/exit' || input === '/quit') break
+      active = agent
+      try {
+        await runTurn(ctx, agent, input)
+      } finally {
+        active = undefined
+      }
+    }
+  } finally {
+    rl.close()
+  }
+  return 0
+}
+
+main()
+  .then((code) => {
+    process.exitCode = code
+  })
+  .catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error)
+    process.stderr.write(`dsh-mini: ${message}\n`)
+    if (error instanceof Error && error.cause) process.stderr.write(`cause: ${inspect(error.cause)}\n`)
+    process.exitCode = 1
+  })

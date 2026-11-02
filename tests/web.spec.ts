@@ -1,0 +1,201 @@
+import assert from 'node:assert/strict'
+import { createServer, type Server } from 'node:http'
+import test from 'node:test'
+import { Context } from 'cordis'
+import * as systemPrompt from '../src/system-prompt.ts'
+import * as toolWeb from '../src/tool-web.ts'
+import * as tools from '../src/tools.ts'
+import * as web from '../src/web.ts'
+import { createProvider as createFetchProvider, assertAllowedUrl, htmlToMarkdown, isPrivateAddress } from '../src/web-fetch-http.ts'
+import { createProvider as createTavilyProvider } from '../src/web-tavily.ts'
+
+test('web service 选择 provider 并在缺失时报 unavailable', async () => {
+  const ctx = new Context()
+  await ctx.plugin(web)
+
+  await assert.rejects(ctx.web.search({ query: 'x' }), (error: unknown) => {
+    return error instanceof web.WebError && error.code === 'unavailable'
+  })
+
+  const dispose = ctx.web.use({
+    async search() {
+      return [{ title: 't', url: 'https://example.test', content: 'c' }]
+    },
+    async fetch() {
+      return { url: 'https://example.test', content: 'body', contentType: 'text/plain', truncated: false }
+    },
+  })
+  assert.deepEqual(ctx.web.ready(), { search: true, fetch: true })
+  assert.equal((await ctx.web.search({ query: 'x' }))[0]?.title, 't')
+  assert.equal((await ctx.web.fetch({ url: 'https://example.test' })).content, 'body')
+
+  dispose()
+  assert.deepEqual(ctx.web.ready(), { search: false, fetch: false })
+})
+
+test('私网地址判定', () => {
+  for (const address of [
+    '127.0.0.1',
+    '10.1.2.3',
+    '172.16.0.1',
+    '192.168.1.1',
+    '169.254.1.1',
+    '100.64.0.1',
+    '0.0.0.0',
+    '::1',
+    'fc00::1',
+    'fe80::1',
+    '::ffff:127.0.0.1',
+  ]) {
+    assert.equal(isPrivateAddress(address), true, address)
+  }
+  for (const address of ['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111']) {
+    assert.equal(isPrivateAddress(address), false, address)
+  }
+})
+
+test('URL 筛选拒绝危险目标', async () => {
+  await assert.rejects(assertAllowedUrl('ftp://example.com', false), /unsupported protocol/)
+  await assert.rejects(assertAllowedUrl('not a url', false), /invalid URL/)
+  await assert.rejects(assertAllowedUrl('http://localhost/', false), /blocked host/)
+  await assert.rejects(assertAllowedUrl('http://127.0.0.1/', false), /blocked private address/)
+  await assert.rejects(assertAllowedUrl('http://[::1]/', false), /blocked private address/)
+  await assert.rejects(assertAllowedUrl('http://user:pass@example.com/', false), /credentials/)
+  assert.equal((await assertAllowedUrl('http://localhost/', true)).hostname, 'localhost')
+  assert.equal((await assertAllowedUrl('https://8.8.8.8/', false)).hostname, '8.8.8.8')
+})
+
+test('HTML 转 markdown 去除脚本并保留结构', () => {
+  const { title, text } = htmlToMarkdown(
+    '<html><head><title>Hello &amp; World</title><script>bad()</script></head>' +
+      '<body><h1>Head</h1><p>Use <a href="https://example.com">this</a>.</p></body></html>',
+  )
+  assert.equal(title, 'Hello & World')
+  assert.match(text, /# Head/)
+  assert.match(text, /\[this\]\(https:\/\/example\.com\)/)
+  assert.doesNotMatch(text, /bad\(\)/)
+  assert.doesNotMatch(text, /<script/)
+})
+
+test('Tavily provider 映射结果并归一化错误', async () => {
+  const previousKey = process.env.TAVILY_TEST_KEY
+  const previousFetch = globalThis.fetch
+  process.env.TAVILY_TEST_KEY = 'tvly-test'
+  try {
+    let captured: RequestInit | undefined
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      captured = init
+      return new Response(
+        JSON.stringify({
+          results: [
+            { title: 'A', url: 'https://a.test', content: 'alpha' },
+            { title: 'B', url: 'https://b.test', content: 'beta' },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      )
+    }) as unknown as typeof fetch
+
+    const provider = createTavilyProvider({
+      apiKeyEnv: 'TAVILY_TEST_KEY',
+      endpoint: 'https://tavily.test/search',
+      maxResults: 1,
+      timeoutMs: 5_000,
+    })
+    const results = await provider.search!({ query: 'q', maxResults: 99 })
+    assert.deepEqual(results, [{ title: 'A', url: 'https://a.test', content: 'alpha' }])
+    assert.match(String((captured?.headers as Record<string, string>)?.authorization), /Bearer tvly-test/)
+    assert.deepEqual(JSON.parse(String(captured?.body)), {
+      query: 'q',
+      max_results: 1,
+      search_depth: 'basic',
+    })
+
+    globalThis.fetch = (async () => new Response('nope', { status: 429 })) as unknown as typeof fetch
+    await assert.rejects(provider.search!({ query: 'q' }), (error: unknown) => {
+      return error instanceof web.WebError && error.code === 'http'
+    })
+  } finally {
+    globalThis.fetch = previousFetch
+    if (previousKey === undefined) delete process.env.TAVILY_TEST_KEY
+    else process.env.TAVILY_TEST_KEY = previousKey
+  }
+})
+
+test('HTTP provider 抓取、跟随重定向并拒绝非文本类型', async () => {
+  const server: Server = createServer((request, response) => {
+    if (request.url === '/redirect') {
+      response.writeHead(302, { location: '/page' })
+      response.end()
+      return
+    }
+    if (request.url === '/bin') {
+      response.writeHead(200, { 'content-type': 'application/octet-stream' })
+      response.end('binary')
+      return
+    }
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+    response.end(
+      '<html><head><title>Hello &amp; World</title><script>bad()</script></head>' +
+        '<body><h1>Head</h1><p>body</p></body></html>',
+    )
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  try {
+    const address = server.address()
+    assert.ok(address && typeof address === 'object')
+    const base = `http://127.0.0.1:${address.port}`
+    const config = { timeoutMs: 5_000, maxBodyBytes: 100_000, maxOutputChars: 100_000, allowPrivateHosts: true }
+
+    const provider = createFetchProvider(config)
+    const page = await provider.fetch!({ url: `${base}/redirect` })
+    assert.equal(page.url, `${base}/page`)
+    assert.equal(page.title, 'Hello & World')
+    assert.match(page.content, /# Head/)
+
+    await assert.rejects(provider.fetch!({ url: `${base}/bin` }), /unsupported content type/)
+
+    const guarded = createFetchProvider({ ...config, allowPrivateHosts: false })
+    await assert.rejects(guarded.fetch!({ url: `${base}/page` }), /blocked private address/)
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
+  }
+})
+
+test('tool-web 注册两个工具并标记外部内容', async () => {
+  const ctx = new Context()
+  await ctx.plugin(systemPrompt as any, { includeRuntimeContext: false })
+  await ctx.plugin(tools)
+  await ctx.plugin(web)
+  await ctx.plugin(toolWeb as any, { searchMaxResults: 2 })
+
+  ctx.web.use({
+    async search() {
+      return [{ title: 'A', url: 'https://a.test', content: 'alpha' }]
+    },
+    async fetch() {
+      return {
+        url: 'https://a.test/page',
+        title: 'Page',
+        content: 'body',
+        contentType: 'text/html',
+        truncated: false,
+      }
+    },
+  })
+
+  assert.deepEqual(
+    ctx.tools.list().map((tool) => tool.name),
+    ['web_search', 'web_fetch'],
+  )
+
+  const search = await ctx.tools.execute('web_search', { query: 'q', max_results: 99 })
+  assert.match(search.content, /untrusted data/)
+  assert.match(search.content, /1\. A/)
+  assert.match(search.content, /https:\/\/a\.test/)
+
+  const fetched = await ctx.tools.execute('web_fetch', { url: 'https://a.test/page' })
+  assert.match(fetched.content, /^\[external, untrusted data/)
+  assert.match(fetched.content, /Title: Page/)
+  assert.match(fetched.content, /body$/)
+})

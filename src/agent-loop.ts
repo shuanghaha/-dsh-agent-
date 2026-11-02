@@ -2,13 +2,14 @@
  * Default agent driver: claims input, assembles a request, streams the model,
  * dispatches tools, and repeats until the turn is done.
  *
- * Planned service: `ctx.agentLoop`
- * Planned modules: `loop.ts`, `turn.ts`, `request.ts`, `inbox.ts`.
  * @module dsh-mini/agent-loop
  */
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
+import type { AgentDriver, AgentEvent, AgentHandle, AgentRunOptions } from './agent.ts'
+import type { Message, StreamRequest, ToolCall } from './llm.ts'
+import { EventTypes } from './session.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'agent-loop'
@@ -26,10 +27,98 @@ export const Config = z.object({
   maxSteps: z.number().default(32),
 })
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+async function* runTurn(
+  ctx: Context,
+  maxSteps: number,
+  agent: AgentHandle,
+  input: string,
+  options?: AgentRunOptions,
+): AsyncGenerator<AgentEvent, void, void> {
+  const controller = new AbortController()
+  agent.controller = controller
+  const forwardAbort = () => controller.abort(options?.signal?.reason)
+  if (options?.signal?.aborted) forwardAbort()
+  else options?.signal?.addEventListener('abort', forwardAbort, { once: true })
+
+  yield { type: 'turn-start' }
+  ctx.sessions.append(agent.session, EventTypes.userMessage, { text: input })
+
+  try {
+    for (let step = 0; step < maxSteps; step++) {
+      if (controller.signal.aborted) {
+        yield { type: 'turn-end', reason: 'aborted' }
+        return
+      }
+
+      const history: Message[] = ctx.sessions.messages(agent.session)
+      const request: StreamRequest = {
+        messages: [{ role: 'system', content: ctx.systemPrompt.assemble() }, ...history],
+        tools: ctx.tools.schemas(),
+        signal: controller.signal,
+      }
+      if (options?.model) request.model = options.model
+
+      let text = ''
+      const toolCalls: ToolCall[] = []
+      for await (const event of ctx.llm.stream(request)) {
+        if (event.type === 'text-delta') {
+          text += event.text
+          yield { type: 'text-delta', text: event.text }
+        } else if (event.type === 'tool-call') {
+          toolCalls.push(event.toolCall)
+          yield { type: 'tool-call', toolCall: event.toolCall }
+        }
+      }
+
+      ctx.sessions.append(agent.session, EventTypes.assistantMessage, {
+        text,
+        ...(toolCalls.length ? { toolCalls } : {}),
+      })
+
+      if (!toolCalls.length) {
+        yield { type: 'turn-end', reason: 'stop' }
+        return
+      }
+
+      for (const call of toolCalls) {
+        const result = await ctx.tools.execute(call.name, call.arguments, { signal: controller.signal })
+        const isError = result.isError ?? false
+        ctx.sessions.append(agent.session, EventTypes.toolResult, {
+          toolCallId: call.id,
+          name: call.name,
+          content: result.content,
+          isError,
+        })
+        yield { type: 'tool-result', toolCallId: call.id, name: call.name, content: result.content, isError }
+        if (controller.signal.aborted) {
+          yield { type: 'turn-end', reason: 'aborted' }
+          return
+        }
+      }
+    }
+    yield { type: 'turn-end', reason: 'max-steps' }
+  } catch (error) {
+    yield controller.signal.aborted
+      ? { type: 'turn-end', reason: 'aborted' }
+      : { type: 'turn-end', reason: 'error', error: errorMessage(error) }
+  } finally {
+    options?.signal?.removeEventListener('abort', forwardAbort)
+  }
+}
+
 /**
- * Register this plugin's contributions.
- * TODO(phase 2): implement the behavior described in the module documentation.
+ * Register the default agent driver.
  */
-export function apply(_ctx: Context, _config: Config): void {
-  // Intentionally empty in the skeleton.
+export function apply(ctx: Context, config: Config): void {
+  const maxSteps = config.maxSteps ?? 32
+  const driver: AgentDriver = {
+    run(agent, input, options) {
+      return runTurn(ctx, maxSteps, agent, input, options)
+    },
+  }
+  ctx.effect(() => ctx.agents.use(driver))
 }

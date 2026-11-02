@@ -7,14 +7,14 @@ import * as session from '../src/session.ts'
 import * as systemPrompt from '../src/system-prompt.ts'
 import * as tools from '../src/tools.ts'
 
-async function mount(...plugins: Array<(ctx: Context, config?: any) => void>): Promise<Context> {
+async function mount(...plugins: any[]): Promise<Context> {
   const ctx = new Context()
-  for (const plugin of plugins) await ctx.plugin(plugin as any)
+  for (const plugin of plugins) await ctx.plugin(plugin)
   return ctx
 }
 
 test('session 从事件日志派生模型消息', async () => {
-  const ctx = await mount(session.apply)
+  const ctx = await mount(session)
   const store = ctx.sessions.create('s1')
   const call = { id: 'call_1', name: 'read', arguments: '{"path":"a.txt"}' }
   ctx.sessions.append(store, session.EventTypes.userMessage, { text: 'hi' })
@@ -40,7 +40,7 @@ test('session 从事件日志派生模型消息', async () => {
 
 test('system prompt 按 persona、section、runtime 顺序组装', async () => {
   const ctx = await mount()
-  await ctx.plugin(systemPrompt.apply as any, { persona: 'persona', includeRuntimeContext: false })
+  await ctx.plugin(systemPrompt as any, { persona: 'persona', includeRuntimeContext: false })
   const dispose = ctx.systemPrompt.section('section')
   assert.equal(ctx.systemPrompt.assemble(), 'persona\n\nsection')
   dispose()
@@ -49,8 +49,8 @@ test('system prompt 按 persona、section、runtime 顺序组装', async () => {
 
 test('tools 投影 schema、校验参数并隔离失败', async () => {
   const ctx = await mount()
-  await ctx.plugin(systemPrompt.apply as any, { includeRuntimeContext: false })
-  await ctx.plugin(tools.apply)
+  await ctx.plugin(systemPrompt as any, { includeRuntimeContext: false })
+  await ctx.plugin(tools)
 
   const dispose = ctx.tools.register({
     name: 'echo',
@@ -96,7 +96,7 @@ test('tools 投影 schema、校验参数并隔离失败', async () => {
 })
 
 test('llm registry 在无 adapter 时给出诊断', async () => {
-  const ctx = await mount(llm.apply)
+  const ctx = await mount(llm)
   assert.throws(() => ctx.llm.stream({ messages: [] }), /no LLM adapter registered/)
 })
 

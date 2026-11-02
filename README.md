@@ -2,9 +2,10 @@
 
 一个按照 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的架构风格、基于 [Cordis](https://github.com/cordiverse/cordis) 搭建的最小 agent harness。
 
-> **当前状态：Phase 1–5 已实现。**
+> **当前状态：Phase 1–6 已实现。**
 > CLI 通过 `@cordisjs/plugin-loader` 装载组合：`cordis.patch.yml` 的 `insert`
-> 行被逐条插入空入口树。`session` 仍是内存实现；JSONL 持久化不在当前最小闭环内。
+> 行被逐条插入空入口树。`session` 默认仍是内存实现；`session-jsonl` 提供
+> 可选的 JSONL 持久化，通过 `--patch` 挂载。
 
 ## 核心约定
 
@@ -32,6 +33,7 @@ export function apply(ctx: Context, config: Config): void {
 ```text
 src/                        # 一个文件就是一个 Cordis 插件
   session.ts                ctx.sessions      — 追加式会话事件日志
+  session-jsonl.ts                            — JSONL 持久化 provider（可选）
   system-prompt.ts          ctx.systemPrompt  — 系统提示词装配
   tools.ts                  ctx.tools         — 工具注册表与执行管线
   agent.ts                  ctx.agents        — Agent 句柄与实时注册表
@@ -164,10 +166,22 @@ API key 只从环境变量读取，不写入 `cordis.patch.yml`，也不进入 s
 
 ### Phase 6 — 持久化与质量
 
-- [ ] JSONL session persistence provider（不在最小闭环内）
+- [x] JSONL session persistence provider：每个 session 一个 `<id>.jsonl`，
+      启动时重放，写入通过 `ctx.sessions.flush()` 收尾
 - [x] 组合测试：`cordis.patch.yml` 的每一行都能解析到 `dsh-mini/<文件>`
 - [x] tool schema golden tests、session replay 测试
 - [x] README 的 Model Experience 一节（模型实际看到什么）
+
+默认组合不挂载 `session-jsonl`，因为它对一次性 CLI 运行没有收益。需要持久化时，
+在自定义 patch 文件里追加一行并用 `--patch` 传入：
+
+```yaml
+- insert:
+    - id: session-jsonl
+      name: 'dsh-mini/session-jsonl'
+      config:
+        dir: .local/sessions
+```
 
 ## 安全边界（实现时必须遵守）
 
@@ -179,5 +193,5 @@ API key 只从环境变量读取，不写入 `cordis.patch.yml`，也不进入 s
 
 ## 与上游的关系
 
-本仓库刻意只保留最小闭环：单 CLI、单 search provider、内存 session、全局工具注册。
+本仓库刻意只保留最小闭环：单 CLI、单 search provider、默认内存 session、全局工具注册。
 MCP、subagent、jobs、approval、sandbox、Web UI 等不在范围内。

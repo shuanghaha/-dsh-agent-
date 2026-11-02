@@ -55,6 +55,14 @@ export interface Session {
   events: SessionEvent[]
 }
 
+/** Durable backend for the append-only event log. */
+export interface SessionStore {
+  /** Sessions found in storage, in any order. */
+  load(): Promise<Session[]>
+  /** Persist one already-appended event. */
+  append(session: Session, event: SessionEvent): Promise<void>
+}
+
 export interface SessionsService {
   create(id?: string): Session
   get(id: string): Session | undefined
@@ -62,6 +70,12 @@ export interface SessionsService {
   append(session: Session, type: string, data: unknown): SessionEvent
   /** Rebuild the model history from the event log. */
   messages(session: Session): Message[]
+  /** Merge a session loaded from storage. */
+  restore(session: Session): void
+  /** Attach a persistence backend; the returned disposer removes it. */
+  use(store: SessionStore): () => void
+  /** Wait for pending persistence writes. */
+  flush(): Promise<void>
 }
 
 /** Project a session log onto model messages. */
@@ -95,20 +109,22 @@ export function deriveMessages(events: readonly SessionEvent[]): Message[] {
  * Register the session service.
  */
 export function apply(ctx: Context): void {
-  const store = new Map<string, Session>()
+  const sessions = new Map<string, Session>()
+  const stores: SessionStore[] = []
+  const pending = new Set<Promise<void>>()
 
   ctx.provide('sessions', {
     create(id = crypto.randomUUID()) {
-      if (store.has(id)) throw new Error(`session "${id}" already exists`)
+      if (sessions.has(id)) throw new Error(`session "${id}" already exists`)
       const session: Session = { id, events: [] }
-      store.set(id, session)
+      sessions.set(id, session)
       return session
     },
     get(id) {
-      return store.get(id)
+      return sessions.get(id)
     },
     list() {
-      return [...store.values()]
+      return [...sessions.values()]
     },
     append(session, type, data) {
       const event: SessionEvent = {
@@ -118,10 +134,32 @@ export function apply(ctx: Context): void {
         data,
       }
       session.events.push(event)
+      for (const store of stores) {
+        const task = Promise.resolve()
+          .then(() => store.append(session, event))
+          .catch((error: unknown) => {
+            ctx.logger.error('session persistence failed: %s', error instanceof Error ? error.message : String(error))
+          })
+        pending.add(task)
+        void task.finally(() => pending.delete(task))
+      }
       return event
     },
     messages(session) {
       return deriveMessages(session.events)
+    },
+    restore(session) {
+      if (!sessions.has(session.id)) sessions.set(session.id, session)
+    },
+    use(store) {
+      stores.push(store)
+      return () => {
+        const index = stores.indexOf(store)
+        if (index >= 0) stores.splice(index, 1)
+      }
+    },
+    async flush() {
+      while (pending.size) await Promise.allSettled([...pending])
     },
   })
 }

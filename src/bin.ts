@@ -201,7 +201,9 @@ async function main(): Promise<number> {
     const onSigint = () => agent.cancel()
     process.on('SIGINT', onSigint)
     try {
-      return await runTurn(ctx, agent, prompt.trim())
+      const code = await runTurn(ctx, agent, prompt.trim())
+      await ctx.sessions.flush()
+      return code
     } finally {
       process.off('SIGINT', onSigint)
     }
@@ -239,6 +241,7 @@ async function main(): Promise<number> {
     }
   } finally {
     rl.close()
+    await ctx.sessions.flush()
   }
   return 0
 }

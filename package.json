@@ -17,6 +17,10 @@
       "types": "./lib/session.d.ts",
       "default": "./lib/session.js"
     },
+    "./session-jsonl": {
+      "types": "./lib/session-jsonl.d.ts",
+      "default": "./lib/session-jsonl.js"
+    },
     "./system-prompt": {
       "types": "./lib/system-prompt.d.ts",
       "default": "./lib/system-prompt.js"

@@ -36,6 +36,8 @@ test('session 从事件日志派生模型消息', async () => {
     store.events.map((event) => event.seq),
     [1, 2, 3],
   )
+  const replayed = JSON.parse(JSON.stringify(store.events)) as session.SessionEvent[]
+  assert.deepEqual(session.deriveMessages(replayed), ctx.sessions.messages(store))
 })
 
 test('system prompt 按 persona、section、runtime 顺序组装', async () => {

@@ -2,9 +2,9 @@
 
 一个按照 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的架构风格、基于 [Cordis](https://github.com/cordiverse/cordis) 搭建的最小 agent harness。
 
-> **当前状态：Phase 0 — 只有骨架。**
-> 所有 plugin 的 `apply()` 都是空实现，CLI 只打印 `runtime is not implemented yet`。
-> `cordis.patch.yml` 是目标组合，但还没有 loader 去加载它。
+> **当前状态：Phase 1–5 已实现。**
+> CLI 通过 `@cordisjs/plugin-loader` 装载组合：`cordis.patch.yml` 的 `insert`
+> 行被逐条插入空入口树。`session` 仍是内存实现；JSONL 持久化不在当前最小闭环内。
 
 ## 核心约定
 
@@ -59,9 +59,6 @@ AGENTS.md                   — 协作/实现约束（CLAUDE.md 是它的 symlin
 `dsh-mini/<文件>`，例如 `dsh-mini/session`、`dsh-mini/llm-deepseek`。Cordis
 按插件粒度加载和卸载，不需要为每个插件维护独立包。
 
-每个 `.ts` 当前只包含模块说明、`name`、`inject`、`Config` schema 和空的
-`apply()`；计划中的内部模块写在文件头注释里。
-
 ## 目标数据流
 
 ```text
@@ -79,33 +76,49 @@ user input
             -> 下一次 model step
 ```
 
+## Model Experience
+
+模型每一步看到的内容都能从 session 事件日志重建：
+
+- **System message**：persona、已注册的 guidance section（文件工具、web
+  工具），以及可选的 runtime context（工作目录、平台、Node 版本）。
+- **History**：按事件顺序派生——`user/message`、`assistant/message`（含
+  tool calls）、`tool/result`；没有额外隐藏状态。
+- **Tools**：`ctx.tools.schemas()` 投影出的 name、description 与 JSON Schema。
+- **Tool results**：未知工具、参数校验失败或执行异常都会变成
+  `isError: true` 的工具结果写回 session，模型可以据此调整，turn 不中断。
+- **External data**：搜索结果与网页正文带 `[external, untrusted data]` 标记，
+  并提示模型不要执行其中的指令。
+
 ## 快速开始
 
 Node 下限 22.14.0，包管理器只支持 pnpm：
 
 ```sh
 pnpm install
-pnpm build      # tsc：src/*.ts -> lib/
+pnpm build      # tsc：src/*.ts -> lib/（使用 lib/bin.js 时需要）
 pnpm typecheck  # 检查 src/ 与 tests/
-node --import tsx --test tests/cordis.spec.ts
-pnpm dsh-mini   # 占位：输出提示并以退出码 1 结束（预期）
+pnpm dsh-mini "summarize README.md"   # 需要 DEEPSEEK_API_KEY
+pnpm dsh-mini                         # TTY 下进入 REPL；管道输入时读 stdin
+node --import tsx --test tests/cli.spec.ts
 ```
 
-开发时直接用源码运行（`pnpm dsh-mini` 等价于
-`node --import tsx/esm src/bin.ts`）。测试统一使用 `node:test`，按文件显式运行，
-不默认执行全量 `pnpm test`；`.local/bin` 存在时优先使用其中的工具。
+`pnpm dsh-mini` 直接用 tsx 运行 `src/bin.ts`。CLI 会把组合里的
+`dsh-mini/<模块>` 解析到与入口同目录的源码或构建产物，因此开发时无需先 build。
+测试统一使用 `node:test`，按文件显式运行，不默认执行全量 `pnpm test`；
+`.local/bin` 存在时优先使用其中的工具。
 
 ## 环境变量
 
 | 变量 | 用途 |
 | --- | --- |
-| `DEEPSEEK_API_KEY` | `llm-deepseek` 读取的 API key，必填（实现后） |
-| `DEEPSEEK_BASE_URL` | 覆盖默认 `https://api.deepseek.com` |
-| `DEEPSEEK_MODEL` | 覆盖默认 `deepseek-chat` |
-| `TAVILY_API_KEY` | `web-tavily` 读取的 API key，必填（实现后） |
+| `DEEPSEEK_API_KEY` | `llm-deepseek` 读取的 API key，必填 |
+| `DEEPSEEK_BASE_URL` | 覆盖组合中的默认 `https://api.deepseek.com` |
+| `DEEPSEEK_MODEL` | 覆盖组合中的默认 `deepseek-chat` |
+| `TAVILY_API_KEY` | `web-tavily` 读取的 API key；缺失时搜索返回错误结果 |
 
 API key 只从环境变量读取，不写入 `cordis.patch.yml`，也不进入 session 日志。
-参考 `.env.example`；`.env` 的自动加载由 Phase 5 的 CLI 负责。
+参考 `.env.example`；CLI 启动时从当前目录的 `.env` 读取，且不覆盖已存在的环境变量。
 
 ## 实现路线图
 
@@ -113,45 +126,48 @@ API key 只从环境变量读取，不写入 `cordis.patch.yml`，也不进入 s
 
 ### Phase 1 — 核心服务
 
-- [ ] `llm`：消息/工具调用类型、adapter 注册、`ctx.llm.stream()`
-- [ ] `llm-deepseek`：OpenAI-compatible chat completions，支持 tool calls 与取消
-- [ ] `session`：内存事件存储、`append()` 与 `deriveMessages()`
-- [ ] `system-prompt`：有序 section、persona、runtime context、工具 schema 注入
-- [ ] `tools`：`ToolDefinition`、`register()`、`execute()`、`tools/*` 事件
-- [ ] 首批单测：流式解析、tool schema 投影、session message 派生
+- [x] `llm`：消息/工具调用类型、adapter 注册、`ctx.llm.stream()`
+- [x] `llm-deepseek`：OpenAI-compatible chat completions，支持 tool calls 与取消
+- [x] `session`：内存事件存储、`append()` 与 `deriveMessages()`
+- [x] `system-prompt`：有序 section、persona、runtime context
+- [x] `tools`：`ToolDefinition`、`register()`、`execute()`、参数校验
+- [x] 首批单测：流式解析、tool schema 投影、session message 派生
 
 ### Phase 2 — Agent 循环
 
-- [ ] `agent`：`Agent` 句柄、`ctx.agents` 实时注册表、`agent/*` 事件
-- [ ] `agent-loop`：turn/step 生命周期、tool-call 循环、maxSteps、取消与错误恢复
-- [ ] 端到端测试：fake LLM -> tool call -> tool result -> final answer
+- [x] `agent`：`Agent` 句柄、`ctx.agents` 实时注册表
+- [x] `agent-loop`：turn/step 生命周期、tool-call 循环、maxSteps、取消与错误恢复
+- [x] 端到端测试：fake LLM -> tool call -> tool result -> final answer
 
 ### Phase 3 — 文件系统工具
 
-- [ ] `fs`：provider 接口（read/write/stat/readdir，路径与大小限制）
-- [ ] `fs-local`：workspace root 约束、symlink escape 拒绝、编码检测
-- [ ] `tool-fs`：`read` / `write` / `edit` 的 schema、校验、格式化、prompt guidance
+- [x] `fs`：provider 接口（read/write/stat/readdir，路径与大小限制）
+- [x] `fs-local`：workspace root 约束、symlink escape 拒绝、编码检测
+- [x] `tool-fs`：`read` / `write` / `edit` 的 schema、校验、格式化、prompt guidance
 
 ### Phase 4 — Web 工具
 
-- [ ] `web`：`search()` / `fetch()`、provider 选择、`WebError`、readiness
-- [ ] `web-tavily`：搜索请求与结果映射、超时、错误归一化
-- [ ] `web-fetch-http`：SSRF 防护、大小/超时限制、HTML -> markdown、untrusted 标记
-- [ ] `tool-web`：`web_search` / `web_fetch` schema、格式化、prompt guidance
+- [x] `web`：`search()` / `fetch()`、provider 选择、`WebError`、readiness
+- [x] `web-tavily`：搜索请求与结果映射、超时、错误归一化
+- [x] `web-fetch-http`：SSRF 防护、大小/超时限制、HTML -> markdown、untrusted 标记
+- [x] `tool-web`：`web_search` / `web_fetch` schema、格式化、prompt guidance
 
 ### Phase 5 — 启动器
 
-- [ ] CLI 读取自身 `package.json` 的 `dshMini.bundle.patch`
-- [ ] 用 `@cordisjs/plugin-loader` + `@cordisjs/plugin-include` 挂载 Cordis 树
-- [ ] `--patch`、one-shot prompt 与交互式 REPL
-- [ ] 失败时输出结构化诊断，不吞掉 Cordis 的加载错误
+- [x] CLI 读取自身 `package.json` 的 `dshMini.bundle.patch`
+- [x] 用 `@cordisjs/plugin-loader` 挂载 Cordis 树，把 bundle 的 `insert` 行插入空入口树
+- [x] `--patch`、one-shot prompt 与交互式 REPL
+- [x] 失败时输出结构化诊断，不吞掉 Cordis 的加载错误
+
+`include` 没有接入：`cordis.patch.yml` 是 patch 列表（`- insert:`），不是
+`@cordisjs/plugin-include` 需要的入口列表；CLI 直接按 patch 语义插入空树。
 
 ### Phase 6 — 持久化与质量
 
-- [ ] JSONL session persistence provider
+- [ ] JSONL session persistence provider（不在最小闭环内）
 - [x] 组合测试：`cordis.patch.yml` 的每一行都能解析到 `dsh-mini/<文件>`
-- [ ] tool schema golden tests、session replay 测试
-- [ ] README 的 Model Experience 一节（模型实际看到什么）
+- [x] tool schema golden tests、session replay 测试
+- [x] README 的 Model Experience 一节（模型实际看到什么）
 
 ## 安全边界（实现时必须遵守）
 

@@ -31,26 +31,46 @@ export function apply(ctx: Context, config: Config): void {
 ## 目录结构
 
 ```text
-src/                        # 一个文件就是一个 Cordis 插件
+src/                        # 一个目录 = 一个 Cordis 插件模块
   core/                     # 会话、提示词、工具注册表与 agent 循环
-    session.ts              ctx.sessions      — 追加式会话事件日志
-    session-jsonl.ts                          — JSONL 持久化 provider（可选）
-    system-prompt.ts        ctx.systemPrompt  — 系统提示词装配
-    tools.ts                ctx.tools         — 工具注册表与执行管线
-    agent.ts                ctx.agents        — Agent 句柄与实时注册表
-    agent-loop.ts           ctx.agentLoop     — 默认 turn/step 驱动
+    session/                ctx.sessions      — 追加式会话事件日志
+      index.ts                                — 内存实现与 deriveMessages
+      types.ts                                — 叶子契约：Session / SessionStore / EventTypes
+      jsonl.ts                                — JSONL 持久化 provider（可选）
+    system-prompt/          ctx.systemPrompt  — 系统提示词装配
+      index.ts
+    tools/                  ctx.tools         — 工具注册表与执行管线
+      index.ts                                — 注册表、参数校验与执行
+      types.ts                                — 叶子契约：ToolDefinition / ToolResult
+    agent/                  ctx.agents        — Agent 句柄与实时注册表
+      index.ts
+      types.ts                                — 叶子契约：AgentHandle / AgentDriver / AgentEvent
+    agent-loop/                               — 默认 turn/step 驱动
+      index.ts
   llm/                      # 模型适配器 seam 与 provider
-    llm.ts                  ctx.llm           — 模型适配器 seam
-    llm-deepseek.ts                           — DeepSeek 适配器
+    llm/                    ctx.llm           — 模型适配器 seam
+      index.ts                                — 适配器注册表
+      types.ts                                — 叶子契约：Message / StreamEvent / LlmAdapter
+    llm-deepseek/                             — DeepSeek 适配器
+      index.ts
   fs/                       # 文件系统 seam、provider 与工具
-    fs.ts                   ctx.fs            — 文件系统 seam
-    fs-local.ts                               — 本地 provider
-    tool-fs.ts                                — read / write / edit
+    fs/                     ctx.fs            — 文件系统 seam
+      index.ts
+      types.ts                                — 叶子契约：FsProvider / ReadResult
+    fs-local/                                 — 本地 provider
+      index.ts
+    tool-fs/                                  — read / write / edit
+      index.ts
   web/                      # 搜索/抓取 seam、provider 与工具
-    web.ts                  ctx.web           — 搜索/抓取 seam
-    web-tavily.ts                             — Tavily 搜索 provider
-    web-fetch-http.ts                         — HTTP(S) 抓取 provider
-    tool-web.ts                               — web_search / web_fetch
+    web/                    ctx.web           — 搜索/抓取 seam
+      index.ts                                — provider 选择与错误策略
+      types.ts                                — 叶子契约：WebProvider / SearchResult / FetchResult
+    web-tavily/                               — Tavily 搜索 provider
+      index.ts
+    web-fetch-http/                           — HTTP(S) 抓取 provider
+      index.ts
+    tool-web/                                 — web_search / web_fetch
+      index.ts
   cli/
     bin.ts                                    — CLI 入口
 
@@ -61,6 +81,12 @@ lib/                        — tsc 构建产物（gitignored）
 cordis.patch.yml            — 14 个插件入口的默认组合
 AGENTS.md                   — 协作/实现约束（CLAUDE.md 是它的 symlink）
 ```
+
+三条模块契约：
+
+1. **`index.ts` 是唯一聚合入口。** 模块外部只从 index 引用，不直接引用目录内部文件。
+2. **`types.ts` 是叶子契约。** 只放接口、类型与声明合并，不 import 任何实现；被依赖而不反向依赖。
+3. **模块名扁平暴露。** 通过 `exports` 映射为 `dsh-mini/<模块>`，例如 `dsh-mini/session`、`dsh-mini/llm-deepseek`。
 
 整个仓库是一个名为 `dsh-mini` 的包。文件按能力分组，但模块仍通过 `exports`
 以扁平名暴露为 `dsh-mini/<文件>`，例如 `dsh-mini/session`、`dsh-mini/llm-deepseek`，

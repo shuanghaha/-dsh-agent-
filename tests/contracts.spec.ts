@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Context } from 'cordis'
-import * as fs from '../src/fs.ts'
-import * as systemPrompt from '../src/system-prompt.ts'
-import * as toolFs from '../src/tool-fs.ts'
-import * as toolWeb from '../src/tool-web.ts'
-import * as tools from '../src/tools.ts'
-import * as web from '../src/web.ts'
+import * as fs from '../src/fs/fs.ts'
+import * as systemPrompt from '../src/core/system-prompt.ts'
+import * as toolFs from '../src/fs/tool-fs.ts'
+import * as toolWeb from '../src/web/tool-web.ts'
+import * as tools from '../src/core/tools.ts'
+import * as web from '../src/web/web.ts'
 
 /** Compare the model-facing contract without prompt wording. */
 function shape(value: unknown): unknown {

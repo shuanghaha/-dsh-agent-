@@ -10,68 +10,68 @@
     "node": ">=22.14.0"
   },
   "bin": {
-    "dsh-mini": "./lib/bin.js"
+    "dsh-mini": "./lib/cli/bin.js"
   },
   "exports": {
     "./session": {
-      "types": "./lib/session.d.ts",
-      "default": "./lib/session.js"
+      "types": "./lib/core/session.d.ts",
+      "default": "./lib/core/session.js"
     },
     "./session-jsonl": {
-      "types": "./lib/session-jsonl.d.ts",
-      "default": "./lib/session-jsonl.js"
+      "types": "./lib/core/session-jsonl.d.ts",
+      "default": "./lib/core/session-jsonl.js"
     },
     "./system-prompt": {
-      "types": "./lib/system-prompt.d.ts",
-      "default": "./lib/system-prompt.js"
+      "types": "./lib/core/system-prompt.d.ts",
+      "default": "./lib/core/system-prompt.js"
     },
     "./tools": {
-      "types": "./lib/tools.d.ts",
-      "default": "./lib/tools.js"
+      "types": "./lib/core/tools.d.ts",
+      "default": "./lib/core/tools.js"
     },
     "./agent": {
-      "types": "./lib/agent.d.ts",
-      "default": "./lib/agent.js"
+      "types": "./lib/core/agent.d.ts",
+      "default": "./lib/core/agent.js"
     },
     "./agent-loop": {
-      "types": "./lib/agent-loop.d.ts",
-      "default": "./lib/agent-loop.js"
+      "types": "./lib/core/agent-loop.d.ts",
+      "default": "./lib/core/agent-loop.js"
     },
     "./llm": {
-      "types": "./lib/llm.d.ts",
-      "default": "./lib/llm.js"
+      "types": "./lib/llm/llm.d.ts",
+      "default": "./lib/llm/llm.js"
     },
     "./llm-deepseek": {
-      "types": "./lib/llm-deepseek.d.ts",
-      "default": "./lib/llm-deepseek.js"
+      "types": "./lib/llm/llm-deepseek.d.ts",
+      "default": "./lib/llm/llm-deepseek.js"
     },
     "./fs": {
-      "types": "./lib/fs.d.ts",
-      "default": "./lib/fs.js"
+      "types": "./lib/fs/fs.d.ts",
+      "default": "./lib/fs/fs.js"
     },
     "./fs-local": {
-      "types": "./lib/fs-local.d.ts",
-      "default": "./lib/fs-local.js"
+      "types": "./lib/fs/fs-local.d.ts",
+      "default": "./lib/fs/fs-local.js"
     },
     "./tool-fs": {
-      "types": "./lib/tool-fs.d.ts",
-      "default": "./lib/tool-fs.js"
+      "types": "./lib/fs/tool-fs.d.ts",
+      "default": "./lib/fs/tool-fs.js"
     },
     "./web": {
-      "types": "./lib/web.d.ts",
-      "default": "./lib/web.js"
+      "types": "./lib/web/web.d.ts",
+      "default": "./lib/web/web.js"
     },
     "./web-tavily": {
-      "types": "./lib/web-tavily.d.ts",
-      "default": "./lib/web-tavily.js"
+      "types": "./lib/web/web-tavily.d.ts",
+      "default": "./lib/web/web-tavily.js"
     },
     "./web-fetch-http": {
-      "types": "./lib/web-fetch-http.d.ts",
-      "default": "./lib/web-fetch-http.js"
+      "types": "./lib/web/web-fetch-http.d.ts",
+      "default": "./lib/web/web-fetch-http.js"
     },
     "./tool-web": {
-      "types": "./lib/tool-web.d.ts",
-      "default": "./lib/tool-web.js"
+      "types": "./lib/web/tool-web.d.ts",
+      "default": "./lib/web/tool-web.js"
     },
     "./package.json": "./package.json"
   },
@@ -84,7 +84,7 @@
     "build": "tsc",
     "typecheck": "tsc -p tsconfig.spec.json --noEmit",
     "test": "node --import tsx --test tests/*.spec.ts",
-    "dsh-mini": "node --import tsx/esm src/bin.ts"
+    "dsh-mini": "node --import tsx/esm src/cli/bin.ts"
   },
   "dependencies": {
     "@cordisjs/plugin-include": "^1.2.0",

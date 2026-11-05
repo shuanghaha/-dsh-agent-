@@ -38,7 +38,7 @@ test('CLI 通过 loader 装配组合并流式输出模型回答', async () => {
       DEEPSEEK_MODEL: 'fake-model',
       TAVILY_API_KEY: '',
     }
-    const { stdout } = await run(process.execPath, ['--import', 'tsx/esm', 'src/bin.ts', 'say hello'], {
+    const { stdout } = await run(process.execPath, ['--import', 'tsx/esm', 'src/cli/bin.ts', 'say hello'], {
       cwd: root,
       env: childEnv,
       timeout: 20_000,
@@ -84,7 +84,7 @@ test('CLI --session 跨进程恢复历史', async () => {
       TAVILY_API_KEY: '',
     }
     const cli = [
-      '--import', 'tsx/esm', 'src/bin.ts',
+      '--import', 'tsx/esm', 'src/cli/bin.ts',
       '--session', 'resume-test',
       '--session-dir', dir,
     ]

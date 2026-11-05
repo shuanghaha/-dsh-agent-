@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Context } from 'cordis'
-import * as agent from '../src/agent.ts'
-import * as agentLoop from '../src/agent-loop.ts'
-import type { AgentEvent } from '../src/agent.ts'
-import * as llm from '../src/llm.ts'
-import * as session from '../src/session.ts'
-import * as systemPrompt from '../src/system-prompt.ts'
-import * as tools from '../src/tools.ts'
+import * as agent from '../src/core/agent.ts'
+import * as agentLoop from '../src/core/agent-loop.ts'
+import type { AgentEvent } from '../src/core/agent.ts'
+import * as llm from '../src/llm/llm.ts'
+import * as session from '../src/core/session.ts'
+import * as systemPrompt from '../src/core/system-prompt.ts'
+import * as tools from '../src/core/tools.ts'
 
 async function harness(maxSteps = 8): Promise<Context> {
   const ctx = new Context()

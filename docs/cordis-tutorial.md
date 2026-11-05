@@ -1,6 +1,6 @@
 # Cordis 教程：从插件到高并发持续爬取 Agent
 
-本文以“持续抓取网络信息、并发受控、并供 Agent 查询”为案例，讲解 Cordis 的最小用法。示例是教学片段；生产实现见 [web-fetch-http.ts](../src/web-fetch-http.ts)、[tool-web.ts](../src/tool-web.ts) 与 [cordis.patch.yml](../cordis.patch.yml)。
+本文以“持续抓取网络信息、并发受控、并供 Agent 查询”为案例，讲解 Cordis 的最小用法。示例是教学片段；生产实现见 [web-fetch-http.ts](../src/web/web-fetch-http.ts)、[tool-web.ts](../src/web/tool-web.ts) 与 [cordis.patch.yml](../cordis.patch.yml)。
 
 ## 场景拆解
 
@@ -138,8 +138,8 @@ loader 在装载前校验配置并填入默认值；`apply` 只读取，不修�
 
 ```ts
 import { Context } from 'cordis'
-import * as web from './web.ts'
-import * as webFetchHttp from './web-fetch-http.ts'
+import * as web from './web/web.ts'
+import * as webFetchHttp from './web/web-fetch-http.ts'
 
 const ctx = new Context()
 await ctx.plugin(web)
@@ -354,10 +354,10 @@ export function apply(ctx: Context): void {
 
 ```ts
 import { Context } from 'cordis'
-import * as web from './web.ts'
-import * as webFetchHttp from './web-fetch-http.ts'
-import * as tools from './tools.ts'
-import * as systemPrompt from './system-prompt.ts'
+import * as web from './web/web.ts'
+import * as webFetchHttp from './web/web-fetch-http.ts'
+import * as tools from './core/tools.ts'
+import * as systemPrompt from './core/system-prompt.ts'
 import * as crawler from './crawler.ts'
 import * as crawlerTool from './crawler-tool.ts'
 
@@ -394,7 +394,7 @@ await ctx.plugin(crawlerTool)
 pnpm dsh-mini --patch crawler.patch.yml "总结最近抓到的内容"
 ```
 
-CLI 会把 `dsh-mini/crawler` 重映射到与入口同目录的 `src/crawler.ts`（构建后为 `lib/crawler.js`）。默认组合已经挂载 `web`、`web-fetch-http`、`tools` 与 `system-prompt`，自定义 patch 只需追加爬虫相关两行。
+CLI 会把 `dsh-mini/crawler` 重映射到 `src/crawler.ts`（构建后为 `lib/crawler.js`）；未在 `exports` 中声明的名字按 `src/` 根目录解析。默认组合已经挂载 `web`、`web-fetch-http`、`tools` 与 `system-prompt`，自定义 patch 只需追加爬虫相关两行。
 
 ## 11. 用 `node:test` 验证并发上限
 
@@ -403,9 +403,9 @@ CLI 会把 `dsh-mini/crawler` 重映射到与入口同目录的 `src/crawler.ts`
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Context } from 'cordis'
-import * as web from '../src/web.ts'
-import * as tools from '../src/tools.ts'
-import * as systemPrompt from '../src/system-prompt.ts'
+import * as web from '../src/web/web.ts'
+import * as tools from '../src/core/tools.ts'
+import * as systemPrompt from '../src/core/system-prompt.ts'
 import * as crawler from '../src/crawler.ts'
 import * as crawlerTool from '../src/crawler-tool.ts'
 

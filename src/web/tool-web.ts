@@ -8,7 +8,7 @@
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
-import type { ToolDefinition } from './tools.ts'
+import type { ToolDefinition } from '../core/tools.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'tool-web'

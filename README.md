@@ -32,22 +32,27 @@ export function apply(ctx: Context, config: Config): void {
 
 ```text
 src/                        # 一个文件就是一个 Cordis 插件
-  session.ts                ctx.sessions      — 追加式会话事件日志
-  session-jsonl.ts                            — JSONL 持久化 provider（可选）
-  system-prompt.ts          ctx.systemPrompt  — 系统提示词装配
-  tools.ts                  ctx.tools         — 工具注册表与执行管线
-  agent.ts                  ctx.agents        — Agent 句柄与实时注册表
-  agent-loop.ts             ctx.agentLoop     — 默认 turn/step 驱动
-  llm.ts                    ctx.llm           — 模型适配器 seam
-  llm-deepseek.ts                             — DeepSeek 适配器
-  fs.ts                     ctx.fs            — 文件系统 seam
-  fs-local.ts                                 — 本地 provider
-  tool-fs.ts                                  — read / write / edit
-  web.ts                    ctx.web           — 搜索/抓取 seam
-  web-tavily.ts                               — Tavily 搜索 provider
-  web-fetch-http.ts                           — HTTP(S) 抓取 provider
-  tool-web.ts                                 — web_search / web_fetch
-  bin.ts                                      — CLI 入口
+  core/                     # 会话、提示词、工具注册表与 agent 循环
+    session.ts              ctx.sessions      — 追加式会话事件日志
+    session-jsonl.ts                          — JSONL 持久化 provider（可选）
+    system-prompt.ts        ctx.systemPrompt  — 系统提示词装配
+    tools.ts                ctx.tools         — 工具注册表与执行管线
+    agent.ts                ctx.agents        — Agent 句柄与实时注册表
+    agent-loop.ts           ctx.agentLoop     — 默认 turn/step 驱动
+  llm/                      # 模型适配器 seam 与 provider
+    llm.ts                  ctx.llm           — 模型适配器 seam
+    llm-deepseek.ts                           — DeepSeek 适配器
+  fs/                       # 文件系统 seam、provider 与工具
+    fs.ts                   ctx.fs            — 文件系统 seam
+    fs-local.ts                               — 本地 provider
+    tool-fs.ts                                — read / write / edit
+  web/                      # 搜索/抓取 seam、provider 与工具
+    web.ts                  ctx.web           — 搜索/抓取 seam
+    web-tavily.ts                             — Tavily 搜索 provider
+    web-fetch-http.ts                         — HTTP(S) 抓取 provider
+    tool-web.ts                               — web_search / web_fetch
+  cli/
+    bin.ts                                    — CLI 入口
 
 tests/                      — *.spec.ts，使用 node:test
 docs/                       — 设计文档
@@ -57,9 +62,10 @@ cordis.patch.yml            — 14 个插件入口的默认组合
 AGENTS.md                   — 协作/实现约束（CLAUDE.md 是它的 symlink）
 ```
 
-整个仓库是一个名为 `dsh-mini` 的包，每个模块通过 `exports` 暴露为
-`dsh-mini/<文件>`，例如 `dsh-mini/session`、`dsh-mini/llm-deepseek`。Cordis
-按插件粒度加载和卸载，不需要为每个插件维护独立包。
+整个仓库是一个名为 `dsh-mini` 的包。文件按能力分组，但模块仍通过 `exports`
+以扁平名暴露为 `dsh-mini/<文件>`，例如 `dsh-mini/session`、`dsh-mini/llm-deepseek`，
+这样组合文件和自定义 patch 不必关心目录。Cordis 按插件粒度加载和卸载，不需要
+为每个插件维护独立包。
 
 ## 目标数据流
 
@@ -98,7 +104,7 @@ Node 下限 22.14.0，包管理器只支持 pnpm：
 
 ```sh
 pnpm install
-pnpm build      # tsc：src/*.ts -> lib/（使用 lib/bin.js 时需要）
+pnpm build      # tsc：src/ -> lib/（使用 lib/cli/bin.js 时需要）
 pnpm typecheck  # 检查 src/ 与 tests/
 pnpm dsh-mini "summarize README.md"   # 需要 DEEPSEEK_API_KEY
 pnpm dsh-mini --session work "hello"  # 持久化到 .local/sessions，可用同一 id 续聊
@@ -110,8 +116,9 @@ node --import tsx --test tests/cli.spec.ts
 否则新建；`--session-dir` 可改写默认的 `.local/sessions`。若自定义 patch 已经
 挂载了 `session-jsonl`，CLI 不会重复挂载。
 
-`pnpm dsh-mini` 直接用 tsx 运行 `src/bin.ts`。CLI 会把组合里的
-`dsh-mini/<模块>` 解析到与入口同目录的源码或构建产物，因此开发时无需先 build。
+`pnpm dsh-mini` 直接用 tsx 运行 `src/cli/bin.ts`。CLI 按 `package.json` 的
+`exports` 把组合里的 `dsh-mini/<模块>` 解析到与入口对应的源码或构建产物，
+因此开发时无需先 build。
 测试统一使用 `node:test`，按文件显式运行，不默认执行全量 `pnpm test`；
 `.local/bin` 存在时优先使用其中的工具。
 
@@ -129,7 +136,8 @@ API key 只从环境变量读取，不写入 `cordis.patch.yml`，也不进入 s
 
 ## 实现路线图
 
-模块名就是 `src/` 下的文件名，完整导入名是 `dsh-mini/<文件名>`。
+模块名仍是文件名的扁平形式，完整导入名是 `dsh-mini/<文件名>`；文件按能力分组在
+`src/<group>/` 下。
 
 ### Phase 1 — 核心服务
 

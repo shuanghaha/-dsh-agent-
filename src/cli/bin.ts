@@ -17,10 +17,11 @@ import { resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { inspect } from 'node:util'
 import { parse } from 'yaml'
-import type { AgentHandle } from './agent.ts'
+import type { AgentHandle } from '../core/agent.ts'
 
 interface PackageJson {
   version?: string
+  exports?: Record<string, string | { default?: string }>
   dshMini?: { bundle?: { patch?: string } }
 }
 
@@ -33,8 +34,8 @@ interface Args {
   prompt: string[]
 }
 
-const packageRoot = fileURLToPath(new URL('../', import.meta.url))
-const pluginRoot = new URL('./', import.meta.url)
+const packageRoot = fileURLToPath(new URL('../../', import.meta.url))
+const pluginRoot = new URL('../', import.meta.url)
 const sourceMode = import.meta.url.endsWith('.ts')
 const packageJson = JSON.parse(readFileSync(resolve(packageRoot, 'package.json'), 'utf8')) as PackageJson
 
@@ -126,17 +127,26 @@ function patchEntryNames(rows: unknown[]): string[] {
   return names
 }
 
-/** Resolve bundle names next to the running entry point (src or lib). */
+/**
+ * Resolve bundle names next to the running entry point (src or lib). Exported
+ * names follow their `exports` target; unknown names fall back to a direct
+ * sibling so ad-hoc plugins can live anywhere under src/.
+ */
 function remapEntry(entry: EntryOptions): EntryOptions {
   if (typeof entry.name !== 'string') return entry
   const match = /^dsh-mini\/(.+)$/.exec(entry.name)
   if (!match) return entry
-  return { ...entry, name: new URL(`${match[1]}.${sourceMode ? 'ts' : 'js'}`, pluginRoot).href }
+  const target = packageJson.exports?.[`./${match[1]}`]
+  const exported = typeof target === 'string' ? target : target?.default
+  const relative = exported
+    ? exported.replace(/^\.\/lib\//, '').replace(/\.js$/, sourceMode ? '.ts' : '.js')
+    : `${match[1]}.${sourceMode ? 'ts' : 'js'}`
+  return { ...entry, name: new URL(relative, pluginRoot).href }
 }
 
 async function mount(): Promise<Context> {
   const ctx = new Context()
-  ctx.baseUrl = new URL('../', import.meta.url).href
+  ctx.baseUrl = new URL('../../', import.meta.url).href
   ctx.logger.exporter({
     export(message) {
       if (message.type !== 'error' && message.type !== 'warn') return

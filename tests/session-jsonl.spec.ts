@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { Context } from 'cordis'
-import * as session from '../src/session.ts'
-import * as sessionJsonl from '../src/session-jsonl.ts'
+import * as session from '../src/core/session.ts'
+import * as sessionJsonl from '../src/core/session-jsonl.ts'
 
 async function mount(dir: string): Promise<Context> {
   const ctx = new Context()

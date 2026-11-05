@@ -12,7 +12,7 @@ import { lookup } from 'node:dns/promises'
 import { request as httpRequest, type IncomingMessage } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { isIP, type LookupFunction } from 'node:net'
-import { WebError, type FetchRequest, type FetchResult, type WebProvider } from './web.ts'
+import { WebError, type FetchRequest, type FetchResult, type WebProvider } from '../web/index.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'web-fetch-http'

@@ -6,8 +6,8 @@
  */
 
 import type { Context } from 'cordis'
-import type { ToolCall } from '../llm/llm.ts'
-import type { Session } from './session.ts'
+import type { ToolCall } from '../../llm/llm/index.ts'
+import type { Session } from '../session/index.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'agent'

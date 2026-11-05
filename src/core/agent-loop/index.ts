@@ -7,9 +7,9 @@
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
-import type { AgentDriver, AgentEvent, AgentHandle, AgentRunOptions } from './agent.ts'
-import type { Message, StreamRequest, ToolCall } from '../llm/llm.ts'
-import { EventTypes } from './session.ts'
+import type { AgentDriver, AgentEvent, AgentHandle, AgentRunOptions } from '../agent/index.ts'
+import type { Message, StreamRequest, ToolCall } from '../../llm/llm/index.ts'
+import { EventTypes } from '../session/index.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'agent-loop'

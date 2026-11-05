@@ -6,7 +6,7 @@
  */
 
 import type { Context } from 'cordis'
-import type { ToolSchema } from '../llm/llm.ts'
+import type { ToolSchema } from '../../llm/llm/index.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'tools'

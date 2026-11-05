@@ -9,7 +9,7 @@ import type { Context } from 'cordis'
 import z from 'schemastery'
 import { open, mkdir, readdir, realpath, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import type { FileStat, FsProvider, ReadOptions, ReadResult } from './fs.ts'
+import type { FileStat, FsProvider, ReadOptions, ReadResult } from '../fs/index.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'fs-local'

@@ -2,12 +2,12 @@ import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
 import test from 'node:test'
 import { Context } from 'cordis'
-import * as systemPrompt from '../src/core/system-prompt.ts'
-import * as toolWeb from '../src/web/tool-web.ts'
-import * as tools from '../src/core/tools.ts'
-import * as web from '../src/web/web.ts'
-import { createProvider as createFetchProvider, assertAllowedUrl, guardedLookup, htmlToMarkdown, isPrivateAddress } from '../src/web/web-fetch-http.ts'
-import { createProvider as createTavilyProvider } from '../src/web/web-tavily.ts'
+import * as systemPrompt from '../src/core/system-prompt/index.ts'
+import * as toolWeb from '../src/web/tool-web/index.ts'
+import * as tools from '../src/core/tools/index.ts'
+import * as web from '../src/web/web/index.ts'
+import { createProvider as createFetchProvider, assertAllowedUrl, guardedLookup, htmlToMarkdown, isPrivateAddress } from '../src/web/web-fetch-http/index.ts'
+import { createProvider as createTavilyProvider } from '../src/web/web-tavily/index.ts'
 
 test('web service 选择 provider 并在缺失时报 unavailable', async () => {
   const ctx = new Context()

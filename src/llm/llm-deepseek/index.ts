@@ -7,7 +7,7 @@
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
-import type { FinishReason, LlmAdapter, Message, StreamEvent, StreamRequest, ToolCall } from './llm.ts'
+import type { FinishReason, LlmAdapter, Message, StreamEvent, StreamRequest, ToolCall } from '../llm/index.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'llm-deepseek'

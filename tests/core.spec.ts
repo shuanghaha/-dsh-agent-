@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Context } from 'cordis'
-import * as llm from '../src/llm/llm.ts'
-import { createAdapter, type ResolvedConfig } from '../src/llm/llm-deepseek.ts'
-import * as session from '../src/core/session.ts'
-import * as systemPrompt from '../src/core/system-prompt.ts'
-import * as tools from '../src/core/tools.ts'
+import * as llm from '../src/llm/llm/index.ts'
+import { createAdapter, type ResolvedConfig } from '../src/llm/llm-deepseek/index.ts'
+import * as session from '../src/core/session/index.ts'
+import * as systemPrompt from '../src/core/system-prompt/index.ts'
+import * as tools from '../src/core/tools/index.ts'
 
 async function mount(...plugins: any[]): Promise<Context> {
   const ctx = new Context()

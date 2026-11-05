@@ -7,7 +7,7 @@
 
 import type { Context } from 'cordis'
 import z from 'schemastery'
-import { WebError, type SearchRequest, type SearchResult, type WebProvider } from './web.ts'
+import { WebError, type SearchRequest, type SearchResult, type WebProvider } from '../web/index.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'web-search-tavily'

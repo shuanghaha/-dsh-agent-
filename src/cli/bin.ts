@@ -17,7 +17,7 @@ import { resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { inspect } from 'node:util'
 import { parse } from 'yaml'
-import type { AgentHandle } from '../core/agent.ts'
+import type { AgentHandle } from '../core/agent/index.ts'
 
 interface PackageJson {
   version?: string

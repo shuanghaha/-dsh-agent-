@@ -4,12 +4,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { Context } from 'cordis'
-import * as fs from '../src/fs/fs.ts'
-import * as fsLocal from '../src/fs/fs-local.ts'
-import { createProvider } from '../src/fs/fs-local.ts'
-import * as systemPrompt from '../src/core/system-prompt.ts'
-import * as toolFs from '../src/fs/tool-fs.ts'
-import * as tools from '../src/core/tools.ts'
+import * as fs from '../src/fs/fs/index.ts'
+import * as fsLocal from '../src/fs/fs-local/index.ts'
+import { createProvider } from '../src/fs/fs-local/index.ts'
+import * as systemPrompt from '../src/core/system-prompt/index.ts'
+import * as toolFs from '../src/fs/tool-fs/index.ts'
+import * as tools from '../src/core/tools/index.ts'
 
 async function tempRoot(): Promise<string> {
   return mkdtemp(join(tmpdir(), 'dsh-fs-'))

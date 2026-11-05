@@ -14,64 +14,64 @@
   },
   "exports": {
     "./session": {
-      "types": "./lib/core/session.d.ts",
-      "default": "./lib/core/session.js"
+      "types": "./lib/core/session/index.d.ts",
+      "default": "./lib/core/session/index.js"
     },
     "./session-jsonl": {
-      "types": "./lib/core/session-jsonl.d.ts",
-      "default": "./lib/core/session-jsonl.js"
+      "types": "./lib/core/session/jsonl.d.ts",
+      "default": "./lib/core/session/jsonl.js"
     },
     "./system-prompt": {
-      "types": "./lib/core/system-prompt.d.ts",
-      "default": "./lib/core/system-prompt.js"
+      "types": "./lib/core/system-prompt/index.d.ts",
+      "default": "./lib/core/system-prompt/index.js"
     },
     "./tools": {
-      "types": "./lib/core/tools.d.ts",
-      "default": "./lib/core/tools.js"
+      "types": "./lib/core/tools/index.d.ts",
+      "default": "./lib/core/tools/index.js"
     },
     "./agent": {
-      "types": "./lib/core/agent.d.ts",
-      "default": "./lib/core/agent.js"
+      "types": "./lib/core/agent/index.d.ts",
+      "default": "./lib/core/agent/index.js"
     },
     "./agent-loop": {
-      "types": "./lib/core/agent-loop.d.ts",
-      "default": "./lib/core/agent-loop.js"
+      "types": "./lib/core/agent-loop/index.d.ts",
+      "default": "./lib/core/agent-loop/index.js"
     },
     "./llm": {
-      "types": "./lib/llm/llm.d.ts",
-      "default": "./lib/llm/llm.js"
+      "types": "./lib/llm/llm/index.d.ts",
+      "default": "./lib/llm/llm/index.js"
     },
     "./llm-deepseek": {
-      "types": "./lib/llm/llm-deepseek.d.ts",
-      "default": "./lib/llm/llm-deepseek.js"
+      "types": "./lib/llm/llm-deepseek/index.d.ts",
+      "default": "./lib/llm/llm-deepseek/index.js"
     },
     "./fs": {
-      "types": "./lib/fs/fs.d.ts",
-      "default": "./lib/fs/fs.js"
+      "types": "./lib/fs/fs/index.d.ts",
+      "default": "./lib/fs/fs/index.js"
     },
     "./fs-local": {
-      "types": "./lib/fs/fs-local.d.ts",
-      "default": "./lib/fs/fs-local.js"
+      "types": "./lib/fs/fs-local/index.d.ts",
+      "default": "./lib/fs/fs-local/index.js"
     },
     "./tool-fs": {
-      "types": "./lib/fs/tool-fs.d.ts",
-      "default": "./lib/fs/tool-fs.js"
+      "types": "./lib/fs/tool-fs/index.d.ts",
+      "default": "./lib/fs/tool-fs/index.js"
     },
     "./web": {
-      "types": "./lib/web/web.d.ts",
-      "default": "./lib/web/web.js"
+      "types": "./lib/web/web/index.d.ts",
+      "default": "./lib/web/web/index.js"
     },
     "./web-tavily": {
-      "types": "./lib/web/web-tavily.d.ts",
-      "default": "./lib/web/web-tavily.js"
+      "types": "./lib/web/web-tavily/index.d.ts",
+      "default": "./lib/web/web-tavily/index.js"
     },
     "./web-fetch-http": {
-      "types": "./lib/web/web-fetch-http.d.ts",
-      "default": "./lib/web/web-fetch-http.js"
+      "types": "./lib/web/web-fetch-http/index.d.ts",
+      "default": "./lib/web/web-fetch-http/index.js"
     },
     "./tool-web": {
-      "types": "./lib/web/tool-web.d.ts",
-      "default": "./lib/web/tool-web.js"
+      "types": "./lib/web/tool-web/index.d.ts",
+      "default": "./lib/web/tool-web/index.js"
     },
     "./package.json": "./package.json"
   },

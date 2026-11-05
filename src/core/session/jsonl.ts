@@ -9,7 +9,7 @@ import type { Context } from 'cordis'
 import z from 'schemastery'
 import { appendFile, mkdir, readdir, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import type { Session, SessionEvent, SessionStore } from './session.ts'
+import type { Session, SessionEvent, SessionStore } from './index.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'session-jsonl'

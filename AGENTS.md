@@ -13,12 +13,38 @@
 3. 服务用声明合并扩展 `interface Context`；seam 模块不导入同组的 provider 或 consumer。
 4. 使用 pnpm 管理依赖，保持实现最小、清晰、可维护。
 
+## 模块结构
+
+模块 = `src/<域>/<模块>/` 目录。能力域：`core` / `llm` / `fs` / `web` / `cli`（`deps` 待建）。
+
+1. **一目录一模块**：每个模块目录必须有 `index.ts`，它是该模块唯一的聚合入口；模块外部只从 `index.ts` 引用，不引用目录内部其它文件。
+2. **`types.ts` 是叶子契约**：只放接口、类型与 `declare module 'cordis'` 声明合并，**不得 import 任何 `index.ts`**；类型图必须是 DAG。
+3. **seam 不反向依赖**：seam 模块（`llm` / `session` / `tools` / `agent` / `fs` / `web`）不导入同组的 provider 或 consumer。
+4. **provider 只导入本域 seam**：如 `llm-deepseek` 只 import `llm`；`web-tavily` / `web-fetch-http` 只 import `web`。
+5. **tool 只导入工具契约**：`tool-*` 模块只 import `core/tools` 的 `ToolDefinition`，不直接依赖 provider。
+6. **跨域依赖方向固定**：只允许 `core → llm`、`fs → core`、`web → core`、`cli → core`；禁止反向依赖与双向依赖。
+7. **对外只经 exports**：新增模块必须同时在 `package.json` 的 `exports` 增加 `dsh-mini/<模块>` 条目，不允许外部按路径引用 `lib/` 内部文件。
+8. **结构自查**：改动后对照 `docs/dsh-mini-dependency-map.md` 的 D1–D7 检查；新增模块同受约束。
+
+## 文档
+
+1. 每个模块目录必须有 `README.md`，固定六段：职责 / 不负责 / 契约 / 依赖 / 使用示例 / 注意事项。
+2. **改契约必须改文档**：改动 `Config` 字段、导出符号、`inject` 列表或错误语义时，同步更新该模块 `README.md`。
+3. **README 不抄类型签名**：类型定义是唯一真相；README 只讲「为什么这么设计、什么时候用、有什么坑」。
+4. 工具的实际调用案例（参数、真实输出、错误形态）统一放 `src/core/tools/tool-usage-examples.md`；新增工具时补充案例。
+5. **全局约定变更随时提交**：本文件的改动与引发它的代码改动一起 commit，不允许长期停留在未提交状态。
+
 ## 依赖与环境
 
-- Python 环境使用 `uv sync` 管理。
-- 使用 pnpm 管理依赖，精简工具安装在 `.local/` 下，优先使用本地工具。
+- pnpm 管理依赖；精简工具安装在 `.local/` 下，优先使用本地工具（如 `.local/bin/node`）。
+- 本项目暂无 Python 部分；若需要脚本化，用 `uv` 管理独立环境，不污染系统 Python。
 
 ## 测试反馈
 
-- 测试放在 `tests/`，命名为 `*.spec.ts`，使用 `node:test`。
-- 显式运行指定文件，例如 `.local/bin/node --import tsx --test tests/cordis.spec.ts`，不默认执行全量 `pnpm test`。
+1. 测试放在 `tests/`，命名 `*.spec.ts`，使用 `node:test`。日常开发显式运行指定文件，例如 `.local/bin/node --import tsx --test tests/cordis.spec.ts`，不默认执行全量 `pnpm test`。
+2. **分层测试**：
+   - 纯函数（打分、图遍历等）→ 直接单测，无 IO、无网络；
+   - provider（网络后端）→ 注入假 HTTP / 假响应，**禁止在单测里访问真网络**；
+   - 端到端（CLI、整链）→ 起本地 fake server，不使用外部服务。
+3. **例外**：改动跨模块路径、模块契约或插件组合时，交付前必须跑全量 `tests/*.spec.ts` 确认无遗漏。
+4. 必须依赖真网络的验证单独成文件（如 `*.manual.spec.ts`），不进入默认测试集。

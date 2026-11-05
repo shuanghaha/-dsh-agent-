@@ -1,43 +1,66 @@
 # cli — 命令行入口
 
+`dsh-mini` 可执行入口：读 `package.json` 的 `dshMini.bundle.patch`，用 loader 装载插件树，把 patch 的 `insert` 行插进空树，再按参数进入 one-shot / stdin / REPL。
+
+## 文件职责
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `bin.ts` | 316 | 参数解析、`.env` 加载、插件名解析（`dsh-mini/<模块>` → 源码/产物）、装载、三种运行模式、结构化错误输出 |
+
+单文件模块，无内部依赖。
+
+## 模块内部关系
+
+```text
+单文件模块：parseArgs / loadEnvFile / resolveEntry / mount / run 全部在 bin.ts
+```
+
+## 对外依赖
+
+**上游（本模块依赖）**
+
+| 对象 | 形式 | 引用符号 |
+| --- | --- | --- |
+| `core/agent` | 代码 · type-only | `AgentHandle` |
+| 第三方 | 运行时 | `cordis`、`@cordisjs/plugin-loader`、`yaml` |
+| Node 内置 | 运行时 | `node:fs`、`node:path`、`node:url`、`node:readline/promises`、`node:util` |
+
+**下游（依赖本模块）**
+
+无——它是顶层入口。
+
 ## 职责
 
-`dsh-mini` 可执行入口：读取自身 package.json 中的 `dshMini.bundle.patch`，用 `@cordisjs/plugin-loader` 装载插件树，然后把 patch 的 `insert` 行插进空入口树，最后按参数进入 one-shot / stdin / REPL。
+- 解析 CLI 参数与 `.env`
+- 把 patch 的 `dsh-mini/<模块>` 解析到源码或 `lib/` 产物
+- 装载 Cordis 树并驱动 agent
+- REPL / stdin / one-shot 三种模式
 
 ## 不负责
 
-- 不做任何业务逻辑（全部委托给已装载的 agent）
-- 不定义插件组合（组合是 `cordis.patch.yml` 这个数据文件）
-- 不做会话内容管理
+- 不做业务逻辑
+- 不定义插件组合（组合是 `cordis.patch.yml`）
+- 不管理会话内容
 
 ## 契约
 
-- 可执行：`bin.dsh-mini → lib/cli/bin.js`，源码模式跑 `src/cli/bin.ts`
-- 参数：
-  - `--patch <file>` / `--patch=<file>` —— 追加自定义 patch 行
-  - `--session <id>` —— 续聊或命名会话（自动挂 JSONL 持久化）
-  - `--session-dir <dir>` —— 会话目录，默认 `.local/sessions`
-  - `--help` / `-h`、`--version` / `-v`
-- 无参数且 TTY → REPL；管道输入 → 读 stdin；带 prompt → 一次执行
-
-## 依赖
-
-- 代码依赖：`core/agent`（`AgentHandle` 类型）
-- 第三方：`cordis`、`@cordisjs/plugin-loader`、`yaml`
-- Node 内置：`node:fs`、`node:path`、`node:url`、`node:readline/promises`、`node:util`
+- `bin.dsh-mini → lib/cli/bin.js`；源码模式跑 `src/cli/bin.ts`
+- 参数：`--patch <file>`、`--session <id>`、`--session-dir <dir>`、`--help`、`--version`
+- 无参数 + TTY → REPL；管道 → stdin；带 prompt → 一次执行
 
 ## 使用示例
 
 ```bash
-dsh-mini "总结 README.md"                  # one-shot
-dsh-mini --session work "继续上次的话题"   # 续聊
-echo "解释这段代码" | dsh-mini             # stdin
-dsh-mini --patch extra.yml "任务"          # 追加插件
+dsh-mini "总结 README.md"
+dsh-mini --session work "继续上次的话题"
+echo "解释这段代码" | dsh-mini
+dsh-mini --patch extra.yml "任务"
 ```
 
 ## 注意事项
 
-- `sourceMode` 依据入口 URL 后缀判断（`.ts` 直跑 or `lib/*.js` 构建产物），两条路径的模块解析规则不同；改动路径常量会影响所有插件的装载
-- 插件名 `dsh-mini/<模块>` 通过 `package.json` 的 `exports` 解析到源码或构建产物，所以新增模块**必须同时加 exports 条目**
-- 加载失败要输出结构化诊断（loader 的错误不能吞），便于定位是哪一行 patch 出错
-- 已显式挂载 `session-jsonl` 时，`--session` 不会重复挂载
+- `sourceMode` 靠入口 URL 后缀判断（`.ts` 直跑 vs `lib/*.js`），改路径常量会影响所有插件装载
+- **新增模块必须同时加 `package.json` exports 条目**，否则这里解析不到
+- 加载失败输出结构化诊断，不吞 loader 错误
+- 已显式挂载 `session-jsonl` 时 `--session` 不重复挂载

@@ -1,31 +1,49 @@
 # web/web-tavily — Tavily 搜索 provider
 
+实现 `WebProvider.search`：查询 → Tavily → `SearchResult[]`（title / url / content）。
+
+## 文件职责
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `index.ts` | 113 | 请求构造、结果映射、超时与错误归一化、`createProvider`、`apply` |
+
+单文件模块，无内部依赖。
+
+## 模块内部关系
+
+```text
+单文件模块：createProvider（实现）与 apply（注册到 ctx.web）在同文件
+```
+
+## 对外依赖
+
+**上游（本模块依赖）**
+
+| 对象 | 形式 | 引用符号 |
+| --- | --- | --- |
+| `web/web` | 代码 · **运行时值** | `WebError` + `SearchRequest`、`SearchResult`、`WebProvider` |
+| 服务 | inject | `web` |
+| 外部服务 | HTTPS | `https://api.tavily.com/search` |
+
+**下游（依赖本模块）**
+
+无——叶子。
+
 ## 职责
 
-实现 `WebProvider.search`：把查询发给 Tavily，映射成 `SearchResult[]`（title / url / content）。
+- 把查询转成 Tavily 请求（Bearer 鉴权）
+- 映射响应为 `SearchResult[]`，按 `maxResults` 二次裁剪
+- 归一化 429 / 超时 / 缺 key 为 `WebError`
 
 ## 不负责
 
-- 不做抓取（`fetch` 能力不由本 provider 提供）
-- 不做结果重排、摘要生成
-- 不做缓存
+- 不做 fetch、不做结果摘要、不做缓存
 
 ## 契约
 
-- 插件名：`web-tavily`，inject：`web`
-- Config：
-  - `apiKeyEnv?: string`，默认 `TAVILY_API_KEY`
-  - `endpoint?: string`，默认 `https://api.tavily.com/search`
-  - `maxResults?: number`
-  - `timeoutMs?: number`
-- 对外（测试用）：`createProvider`
-
-## 依赖
-
-- inject：`ctx.web`
-- 代码依赖：`web/web`（`WebError` 值 + `SearchRequest`/`SearchResult`/`WebProvider` 类型）
-- 外部服务：`https://api.tavily.com/search`
-- 未被其它模块依赖（叶子）
+- Config：`apiKeyEnv`（默认 `TAVILY_API_KEY`）、`endpoint`、`maxResults`、`timeoutMs`
+- 导出：`createProvider`
 
 ## 使用示例
 
@@ -33,15 +51,11 @@
 - insert:
     - id: web-search-tavily
       name: 'dsh-mini/web-tavily'
-      config:
-        apiKeyEnv: TAVILY_API_KEY
-        maxResults: 8
-        timeoutMs: 30000
+      config: { apiKeyEnv: TAVILY_API_KEY, maxResults: 8, timeoutMs: 30000 }
 ```
 
 ## 注意事项
 
-- 缺 key 时**装载不报错**，调用期返回 `WebError('unavailable')` —— 保证没有搜索需求时也能正常跑
-- 非 2xx 统一映射为 `WebError('http')`；超时映射为 `WebError('timeout')`
-- `maxResults` 在客户端再裁一次，防止上游返回超出配置的数量
-- 请求头带 `Authorization: Bearer <key>`；key 不出现在日志里
+- 缺 key 时**装载不报错**，调用期返回 `WebError('unavailable')`
+- 非 2xx → `WebError('http')`；超时 → `WebError('timeout')`
+- key 只从环境变量读，不进日志

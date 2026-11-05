@@ -1,32 +1,52 @@
 # fs/tool-fs — read / write / edit 工具
 
+把文件能力暴露成模型可调用的三个工具：`read`（带行号）、`write`（整文件覆盖）、`edit`（精确替换）。
+
+## 文件职责
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `index.ts` | 162 | 三个工具的 schema、参数二次校验、输出格式化、prompt guidance、`apply` 注册 |
+
+单文件模块，无内部依赖。
+
+## 模块内部关系
+
+```text
+单文件模块：三个 ToolDefinition 与 apply 在同文件（共享格式化函数）
+```
+
+## 对外依赖
+
+**上游（本模块依赖）**
+
+| 对象 | 形式 | 引用符号 |
+| --- | --- | --- |
+| `core/tools` | 代码 · type-only | `ToolDefinition` |
+| 服务 | inject | `tools`、`fs`、`systemPrompt` |
+
+**下游（依赖本模块）**
+
+无——叶子（tool 模块不被任何模块 import）。
+
 ## 职责
 
-把文件系统能力暴露成模型可调用的三个工具：`read`（带行号读取）、`write`（写整个文件）、`edit`（精确替换片段）。
+- 定义 `read` / `write` / `edit` 的模型可见 schema
+- 调 `ctx.fs` 执行，把结果格式化成模型友好文本（带行号、字节数、截断提示）
+- 注册使用指引到 `systemPrompt`
 
 ## 不负责
 
-- 不做实际 IO（全部走 `ctx.fs`）
-- 不做权限审批、不做 diff 展示（UI 层）
+- 不做实际 IO（走 `ctx.fs`）
+- 不做权限审批、不做 diff 展示
 - 不做路径安全校验（provider 负责）
 
 ## 契约
 
-- 插件名：`tool-fs`，inject：`tools`、`fs`、`systemPrompt`
-- Config：
-  - `read?: boolean` / `write?: boolean` / `edit?: boolean`（开关，默认 true）
-  - `readMaxBytes?: number`、`readMaxLines?: number`
+- Config：`read?` / `write?` / `edit?`（开关）、`readMaxBytes?`、`readMaxLines?`
 - 注册的工具：`read`、`write`、`edit`
 
-## 依赖
-
-- inject：`ctx.tools`、`ctx.fs`、`ctx.systemPrompt`
-- 代码依赖：`core/tools`（`ToolDefinition`）
-- 未被其它模块依赖（叶子）
-
 ## 使用示例
-
-模型侧看到的调用形态：
 
 ```json
 {"name": "read", "arguments": {"path": "src/core/tools/index.ts", "offset": 1, "limit": 80}}
@@ -38,7 +58,7 @@
 
 ## 注意事项
 
-- `read` 输出**带行号**（便于模型引用行位置），并遵守 `readMaxLines` / `readMaxBytes`
-- `edit` 要求 `oldText` 在文件中**唯一**；不唯一时应返回 isError 提示模型扩大上下文，而不是猜第一个
-- 所有失败（路径不存在、越界、内容不唯一）都以 `isError: true` 结果返回，不抛异常
-- 工具 description 会直接进提示词，改动措辞会影响模型行为——改完跑 `tests/contracts.spec.ts`
+- `read` 输出带行号，末尾给 `(showing lines X-Y of Z)`
+- `edit` 要求 `oldText` 在文件中**唯一**；不唯一应返回 isError，提示扩大上下文
+- 所有失败都以 `isError` 结果返回，不抛异常
+- description 与 guidance 直接进提示词，改措辞会影响模型行为，改完跑 `tests/contracts.spec.ts`

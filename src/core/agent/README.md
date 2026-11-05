@@ -1,28 +1,56 @@
 # core/agent — Agent 句柄与注册表
 
+维护 Agent 句柄（id + session + 取消控制器）与实时注册表，把 `run()` 委派给已安装的 driver。
+
+## 文件职责
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `index.ts` | 60 | `ctx.agents` 服务：`create` / `get` / `list` / `use` / `run` |
+| `types.ts` | 52 | 叶子契约：`AgentHandle`、`AgentDriver`、`AgentEvent`、`AgentRunOptions`、`AgentsService` |
+
+## 模块内部关系
+
+```mermaid
+flowchart LR
+  types["types.ts<br/>叶子契约 52 行"]
+  index["index.ts<br/>注册表 60 行"]
+  index -.->|AgentDriver · AgentHandle| types
+```
+
+## 对外依赖
+
+**上游（本模块依赖）**
+
+| 对象 | 形式 | 引用符号 |
+| --- | --- | --- |
+| `llm/llm/types.ts` | 代码 · type-only | `ToolCall` |
+| `core/session/types.ts` | 代码 · type-only | `Session` |
+| 服务 | inject | `sessions` |
+
+**下游（依赖本模块）**
+
+| 使用方 | 形式 | 引用符号 |
+| --- | --- | --- |
+| `cli/bin` | 代码 · type-only | `AgentHandle` |
+| `core/agent-loop` | 代码 · type-only + inject `agents` | `AgentDriver`、`AgentEvent`、`AgentHandle`、`AgentRunOptions` |
+
 ## 职责
 
-维护 Agent 句柄（id + 绑定的 session + 取消控制器）与实时注册表，并把 `run()` 委派给已安装的 driver。
+- 创建/查找 Agent 句柄，绑定（或新建）同名 session
+- 安装 driver（只能一个），把 `run()` 委派给它
+- 暴露 `AgentEvent` 流给 CLI / UI
 
 ## 不负责
 
-- **不实现循环**——turn/step 的执行逻辑在 `core/agent-loop`
+- 不实现循环（`agent-loop`）
 - 不调用模型、不执行工具
-- 不管理会话内容（只持有 `Session` 引用）
-- 不做会话持久化
+- 不管理会话内容、不做持久化
 
 ## 契约
 
-- 服务：`ctx.agents`（`AgentsService`）
-- 方法：`create` / `get` / `list` / `use` / `run`
-- 类型：`AgentHandle`（`id`、`session`、`controller`、`cancel()`）、`AgentDriver`、`AgentEvent`、`AgentRunOptions`、`AgentEndReason`
-- 事件：`AgentEvent` 的 5 种（`turn-start`、`text-delta`、`tool-call`、`tool-result`、`turn-end`）
-
-## 依赖
-
-- inject：`ctx.sessions`
-- 代码依赖：`agent/types.ts`（内部）、`llm/llm/types.ts`、`core/session/types.ts`
-- 被依赖：`cli/bin`（`AgentHandle` 类型）、`core/agent-loop`
+- 服务：`ctx.agents`
+- 类型：`AgentHandle`（`id` / `session` / `controller` / `cancel()`）、`AgentDriver`、`AgentEvent`、`AgentEndReason`
 
 ## 使用示例
 
@@ -35,7 +63,7 @@ for await (const event of ctx.agents.run(agent, '你好')) {
 
 ## 注意事项
 
-- **driver 只能注册一个**：重复 `use()` 抛错；这是刻意设计——一个运行时只有一个循环实现
-- `create()` 时若同名 session 已存在则复用，否则新建；因此 `agents.create({ id })` 天然支持续聊
-- `cancel()` 中止**当前** turn；下一次 `run()` 会换新的 `AbortController`
-- `run()` 要求 driver 已装载，否则抛「no agent driver registered」——检查 `cordis.patch.yml` 里是否有 `agent-loop`
+- **driver 只能注册一个**：重复 `use()` 抛错（一个运行时只有一个循环实现）
+- `create()` 复用同名 session，因此 `agents.create({ id })` 天然支持续聊
+- `cancel()` 只中止当前 turn；下次 `run()` 换新的 `AbortController`
+- driver 未装载时 `run()` 抛错，检查 patch 是否有 `agent-loop`

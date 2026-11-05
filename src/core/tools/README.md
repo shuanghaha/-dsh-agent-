@@ -1,5 +1,7 @@
 # core/tools — 工具注册表与执行管线
 
+> 工具的实际调用案例（真实输出、错误形态、新增工具模板）见同目录 [tool-usage-examples.md](./tool-usage-examples.md)。
+
 ## 职责
 
 模型侧工具的统一注册表与执行管线：注册 `ToolDefinition`、把工具契约投影成模型可见的 schema、在模型边界校验参数、执行并归一化失败。

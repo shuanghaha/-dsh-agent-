@@ -1,188 +1,357 @@
-# dsh-mini 模块依赖图与对外接口
+# dsh-mini 模块依赖图（文件级 · 详细版）
 
-> 最后更新：2026-11-05　对应提交：`4dfbd14`
-> 本文描述 **15 个插件模块 + 1 个 CLI 入口**的代码依赖、服务依赖与对外暴露面。
-> 模块采用「一目录一模块 + `types.ts` 叶子契约」的组织方式。
+> 最后更新：2026-11-05　对应提交：`b5010b3`
+> 覆盖 **22 个源文件 / 15 个插件模块 / 1 个 CLI 入口**。
+> 本文回答四个问题：**谁能依赖谁（分层）→ 每个文件依赖了谁的哪些符号（文件级）→ 运行时靠什么通信（服务）→ 一次 turn 谁调谁（数据流）**。
 
-## 0. 一句话结论
+## 0. 读图约定
 
-依赖方向是**单向**的：`seam(types) ← seam(index) ← provider ← tool`，consumer 只依赖 seam 的契约。
-代码级 import **几乎全是 type-only**（虚线），运行时的真实耦合走 Cordis 服务（`inject`）——这正是插件架构与「按层 import」的传统分层代码的根本区别。
+| 记号 | 含义 |
+| --- | --- |
+| `-.->` 虚线 | **type-only import**，编译后消失，无运行时引用 |
+| `-->` 实线 | **运行时 import**，引用了值（常量、类） |
+| `L0`–`L4` | 依赖层次，箭头只允许从高指向低（低层不知道高层存在） |
+| `ctx.xxx` | Cordis 服务，通过 `inject` 等待，不靠 import |
 
 ---
 
-## 1. 代码依赖图（import 关系）
+## 1. 分层约束图（允许的依赖方向）
 
-实线 = 运行时 import（引用了值，如常量、类）；虚线 = type-only import（只引类型，编译后消失）。
+这是整个结构的"宪法"：**箭头只能从上往下**。L0 不知道 L1 存在，L1 不知道 L2 存在。
+
+```mermaid
+flowchart TB
+  subgraph L4["L4 · 入口与驱动"]
+    bin["cli/bin"]
+    loop["agent-loop"]
+  end
+  subgraph L3["L3 · 模型工具"]
+    toolFs["tool-fs"]
+    toolWeb["tool-web"]
+  end
+  subgraph L2["L2 · provider（可替换实现）"]
+    ds["llm-deepseek"]
+    fsLocal["fs-local"]
+    tavily["web-tavily"]
+    fetchHttp["web-fetch-http"]
+    jsonl["session/jsonl"]
+  end
+  subgraph L1["L1 · seam 实现（服务本体）"]
+    llmI["llm"]
+    sessI["session"]
+    toolsI["tools"]
+    agentI["agent"]
+    fsI["fs"]
+    webI["web"]
+    spI["system-prompt"]
+  end
+  subgraph L0["L0 · 契约（types.ts，不依赖任何实现）"]
+    llmT["llm/types"]
+    sessT["session/types"]
+    toolsT["tools/types"]
+    agentT["agent/types"]
+    fsT["fs/types"]
+    webT["web/types"]
+  end
+
+  L4 --> L3
+  L4 --> L2
+  L4 --> L1
+  L3 --> L1
+  L2 --> L1
+  L1 --> L0
+```
+
+**为什么这层划分成立**：L2 的 provider 只 import 本域 L1 的 seam（`llm-deepseek` → `llm`），L3 的工具只 import `tools` 的 `ToolDefinition`，L4 的驱动 import `agent`/`llm`/`session` 的类型。**没有任何一条边向上**。
+
+---
+
+## 2. 文件级依赖图（每个文件引了谁的哪些符号）
+
+节点是文件，边上的标签是**实际 import 的符号**。
 
 ```mermaid
 flowchart LR
-  subgraph cli["cli"]
-    bin["bin.ts"]
-  end
   subgraph core["core 域"]
-    session["session<br/>ctx.sessions"]
-    systemPrompt["system-prompt<br/>ctx.systemPrompt"]
-    tools["tools<br/>ctx.tools"]
-    agent["agent<br/>ctx.agents"]
-    agentLoop["agent-loop"]
+    agentT["agent/types.ts"]
+    agentI["agent/index.ts"]
+    sessT["session/types.ts"]
+    sessI["session/index.ts"]
+    jsonl["session/jsonl.ts"]
+    toolsT["tools/types.ts"]
+    toolsI["tools/index.ts"]
+    spI["system-prompt/index.ts"]
+    loop["agent-loop/index.ts"]
   end
   subgraph llm["llm 域"]
-    llmSeam["llm<br/>ctx.llm"]
-    llmDeepseek["llm-deepseek"]
+    llmT["llm/types.ts"]
+    llmI["llm/index.ts"]
+    ds["llm-deepseek/index.ts"]
   end
   subgraph fs["fs 域"]
-    fsSeam["fs<br/>ctx.fs"]
-    fsLocal["fs-local"]
-    toolFs["tool-fs"]
+    fsT["fs/types.ts"]
+    fsI["fs/index.ts"]
+    fsLocal["fs-local/index.ts"]
+    toolFs["tool-fs/index.ts"]
   end
   subgraph web["web 域"]
-    webSeam["web<br/>ctx.web"]
-    webTavily["web-tavily"]
-    webFetch["web-fetch-http"]
-    toolWeb["tool-web"]
+    webT["web/types.ts"]
+    webI["web/index.ts"]
+    tavily["web-tavily/index.ts"]
+    fetchHttp["web-fetch-http/index.ts"]
+    toolWeb["tool-web/index.ts"]
   end
+  bin["cli/bin.ts"]
 
-  bin -.-> agent
-  agentLoop -.-> agent
-  agentLoop -.-> llmSeam
-  agentLoop --> session
-  agent -.-> session
-  agent -.-> llmSeam
-  session -.-> llmSeam
-  llmDeepseek -.-> llmSeam
-  fsLocal -.-> fsSeam
-  toolFs -.-> tools
-  webTavily --> webSeam
-  webFetch --> webSeam
-  toolWeb -.-> tools
+  agentT -.->|ToolCall| llmT
+  sessT -.->|Message, ToolCall| llmT
+  toolsT -.->|ToolSchema| llmT
+  agentT -.->|Session| sessT
+  sessI -.->|Message| llmT
+  llmI -.->|LlmAdapter| llmT
+  toolsI -.->|ToolDefinition| toolsT
+  agentI -.->|AgentDriver, AgentHandle| agentT
+  fsI -.->|FsProvider| fsT
+  webI -.->|WebErrorCode, WebProvider| webT
+
+  ds -.->|6 个类型| llmI
+  fsLocal -.->|4 个类型| fsI
+  jsonl -.->|3 个类型| sessI
+  tavily -->|WebError + 3 类型| webI
+  fetchHttp -->|WebError + 3 类型| webI
+  toolFs -.->|ToolDefinition| toolsI
+  toolWeb -.->|ToolDefinition| toolsI
+
+  loop -.->|4 个类型| agentI
+  loop -.->|3 个类型| llmI
+  loop -->|EventTypes| sessI
+  bin -.->|AgentHandle| agentI
 ```
 
-**仅有的 3 条运行时 import（实线）**：
+### 2.1 全部 import 明细（22 个文件，按域）
 
-| 来源 | 目标 | 引用的值 | 为什么不能用类型 |
-|---|---|---|---|
-| `core/agent-loop` | `core/session` | `EventTypes` 常量 | 写事件日志要用字符串常量 |
-| `web/web-tavily` | `web/web` | `WebError` 类 | provider 要把失败包成统一错误类型 |
-| `web/web-fetch-http` | `web/web` | `WebError` 类 | 同上 |
+**core 域**
 
-其余 13 条全部是 type-only，编译后不留任何运行时引用——模块之间没有实例耦合。
+| 文件 | 依赖的 src 文件 | 引用的符号 | 类型 |
+| --- | --- | --- | --- |
+| `core/session/types.ts` | `llm/llm/types.ts` | `Message`, `ToolCall` | type |
+| `core/session/index.ts` | `llm/llm/types.ts`<br/>`core/session/types.ts` | `Message`<br/>`AssistantMessageEvent`, `Session`, `SessionEvent`, `SessionStore`, `ToolResultEvent`, `UserMessageEvent`（type）+ `EventTypes`（**值**） | type / value |
+| `core/session/jsonl.ts` | `core/session/index.ts` | `Session`, `SessionEvent`, `SessionStore` | type |
+| `core/system-prompt/index.ts` | — | （仅 cordis / schemastery） | — |
+| `core/tools/types.ts` | `llm/llm/types.ts` | `ToolSchema` | type |
+| `core/tools/index.ts` | `core/tools/types.ts` | `ToolDefinition` | type |
+| `core/agent/types.ts` | `llm/llm/types.ts`<br/>`core/session/types.ts` | `ToolCall`<br/>`Session` | type |
+| `core/agent/index.ts` | `core/agent/types.ts` | `AgentDriver`, `AgentHandle` | type |
+| `core/agent-loop/index.ts` | `core/agent/index.ts`<br/>`llm/llm/index.ts`<br/>`core/session/index.ts` | `AgentDriver`, `AgentEvent`, `AgentHandle`, `AgentRunOptions`<br/>`Message`, `StreamRequest`, `ToolCall`<br/>`EventTypes`（**值**） | type / **value** |
+
+**llm 域**
+
+| 文件 | 依赖的 src 文件 | 引用的符号 | 类型 |
+| --- | --- | --- | --- |
+| `llm/llm/types.ts` | — | （零依赖） | — |
+| `llm/llm/index.ts` | `llm/llm/types.ts` | `LlmAdapter` | type |
+| `llm/llm-deepseek/index.ts` | `llm/llm/index.ts` | `FinishReason`, `LlmAdapter`, `Message`, `StreamEvent`, `StreamRequest`, `ToolCall` | type |
+
+**fs 域**
+
+| 文件 | 依赖的 src 文件 | 引用的符号 | 类型 |
+| --- | --- | --- | --- |
+| `fs/fs/types.ts` | — | （零依赖） | — |
+| `fs/fs/index.ts` | `fs/fs/types.ts` | `FsProvider` | type |
+| `fs/fs-local/index.ts` | `fs/fs/index.ts` | `FileStat`, `FsProvider`, `ReadOptions`, `ReadResult` | type |
+| `fs/tool-fs/index.ts` | `core/tools/index.ts` | `ToolDefinition` | type |
+
+**web 域**
+
+| 文件 | 依赖的 src 文件 | 引用的符号 | 类型 |
+| --- | --- | --- | --- |
+| `web/web/types.ts` | — | （零依赖） | — |
+| `web/web/index.ts` | `web/web/types.ts` | `WebErrorCode`, `WebProvider` | type |
+| `web/web-tavily/index.ts` | `web/web/index.ts` | `WebError`（**值**）, `SearchRequest`, `SearchResult`, `WebProvider` | **value** / type |
+| `web/web-fetch-http/index.ts` | `web/web/index.ts` | `WebError`（**值**）, `FetchRequest`, `FetchResult`, `WebProvider` | **value** / type |
+| `web/tool-web/index.ts` | `core/tools/index.ts` | `ToolDefinition` | type |
+
+**入口**
+
+| 文件 | 依赖的 src 文件 | 引用的符号 | 类型 |
+| --- | --- | --- | --- |
+| `cli/bin.ts` | `core/agent/index.ts` | `AgentHandle` | type |
+
+### 2.2 反向依赖（被依赖次数 = 改动影响面）
+
+| 被依赖文件 | 被谁依赖 | 入度 | 含义 |
+| --- | --- | --- | --- |
+| `llm/llm/types.ts` | agent/types、session/types、tools/types、session/index | **4** | 消息与流事件是全系统公共语汇，改动影响最大 |
+| `llm/llm/index.ts` | agent-loop、llm-deepseek | 2 | 模型 seam |
+| `core/session/index.ts` | agent-loop、session/jsonl | 2 | 会话 seam |
+| `core/tools/index.ts` | tool-fs、tool-web | 2 | 工具契约 |
+| `core/agent/index.ts` | bin、agent-loop | 2 | Agent 契约 |
+| `web/web/index.ts` | web-tavily、web-fetch-http | 2 | Web seam |
+| `fs/fs/index.ts` | fs-local | 1 | 文件系统 seam |
+| `core/session/types.ts` | agent/types | 1 | 会话类型 |
+| `core/tools/types.ts` | tools/index | 1 | 工具类型 |
+| `core/agent/types.ts` | agent/index | 1 | Agent 类型 |
+| `fs/fs/types.ts` | fs/index | 1 | — |
+| `web/web/types.ts` | web/index | 1 | — |
+| `session/jsonl`、`system-prompt`、`llm-deepseek`、`fs-local`、`tool-fs`、`web-tavily`、`web-fetch-http`、`tool-web`、`cli/bin` | 无 | **0** | 叶子：改动不影响其它模块 |
+
+**结论**：`llm/types.ts` 是唯一的 4 入度热点；9 个文件是零入度叶子（provider / tool / 入口），可以独立替换而不影响别人——这就是 seam 的价值。
+
+### 2.3 跨域依赖矩阵（域 → 域）
+
+| 从 ↓ / 到 → | core | llm | fs | web | cli |
+| --- | --- | --- | --- | --- | --- |
+| **core** | ✅ 域内 | ✅ llm/types、llm/index | — | — | — |
+| **llm** | — | ✅ 域内 | — | — | — |
+| **fs** | ✅ core/tools | — | ✅ 域内 | — | — |
+| **web** | ✅ core/tools | — | — | ✅ 域内 | — |
+| **cli** | ✅ core/agent | — | — | — | — |
+
+**读法**：`core` 依赖 `llm` 的类型语汇，但 `llm` 不反向依赖 `core`；`fs`/`web` 只依赖 `core/tools` 的契约、彼此不相识；`cli` 只认识 `core/agent`。**没有任何双向箭头**。
 
 ---
 
-## 2. 服务依赖图（plugin `inject`）
+## 3. 服务依赖与装载顺序
 
-这才是运行时的真实依赖：`inject` 中的服务不存在，插件就不激活。
+### 3.1 服务注入图
+
+`inject` 里的服务不存在，插件就不会激活——这是运行时的真实依赖，比 import 更强。
 
 ```mermaid
 flowchart BT
-  systemPrompt["systemPrompt"]
-  sessions["sessions"]
-  llm["llm"]
-  tools["tools"]
-  agents["agents"]
-  fs["fs"]
-  web["web"]
+  systemPrompt["ctx.systemPrompt"]
+  sessions["ctx.sessions"]
+  llm["ctx.llm"]
+  tools["ctx.tools"]
+  agents["ctx.agents"]
+  fs["ctx.fs"]
+  web["ctx.web"]
 
-  tools --> systemPrompt
-  agent["agent"] --> sessions
-  agentLoop["agent-loop"] --> agents
-  agentLoop --> llm
-  agentLoop --> sessions
-  agentLoop --> systemPrompt
-  agentLoop --> tools
-  sessionJsonl["session-jsonl"] --> sessions
-  llmDeepseek["llm-deepseek"] --> llm
-  fsLocal["fs-local"] --> fs
-  toolFs["tool-fs"] --> tools
-  toolFs --> fs
-  toolFs --> systemPrompt
-  webTavily["web-tavily"] --> web
-  webFetch["web-fetch-http"] --> web
-  toolWeb["tool-web"] --> tools
-  toolWeb --> web
-  toolWeb --> systemPrompt
+  mTools["tools 插件"] --> systemPrompt
+  mAgent["agent 插件"] --> sessions
+  mLoop["agent-loop 插件"] --> agents
+  mLoop --> llm
+  mLoop --> sessions
+  mLoop --> systemPrompt
+  mLoop --> tools
+  mJsonl["session-jsonl"] --> sessions
+  mDs["llm-deepseek"] --> llm
+  mFsLocal["fs-local"] --> fs
+  mToolFs["tool-fs"] --> tools
+  mToolFs --> fs
+  mToolFs --> systemPrompt
+  mTavily["web-tavily"] --> web
+  mFetch["web-fetch-http"] --> web
+  mToolWeb["tool-web"] --> tools
+  mToolWeb --> web
+  mToolWeb --> systemPrompt
 ```
 
-### 服务注入一览表
+### 3.2 装载顺序（`cordis.patch.yml` 14 行 → 3 个层次）
 
-| 模块 | inject（启动前置服务） | 提供的服务 |
-| --- | --- | --- |
-| `session` | — | `ctx.sessions` |
-| `session-jsonl` | `sessions` | —（挂 store） |
-| `system-prompt` | — | `ctx.systemPrompt` |
-| `tools` | `systemPrompt` | `ctx.tools` |
-| `agent` | `sessions` | `ctx.agents` |
-| `agent-loop` | `agents` `llm` `sessions` `systemPrompt` `tools` | —（装 driver） |
-| `llm` | — | `ctx.llm` |
-| `llm-deepseek` | `llm` | —（装 adapter） |
-| `fs` | — | `ctx.fs` |
-| `fs-local` | `fs` | —（装 provider） |
-| `tool-fs` | `tools` `fs` `systemPrompt` | —（注册工具） |
-| `web` | — | `ctx.web` |
-| `web-tavily` | `web` | —（装 search provider） |
-| `web-fetch-http` | `web` | —（装 fetch provider） |
-| `tool-web` | `tools` `web` `systemPrompt` | —（注册工具） |
+```mermaid
+flowchart TB
+  subgraph S1["第 1 层 · 空 inject，可最先装"]
+    a1["llm"]
+    a2["session"]
+    a3["system-prompt"]
+    a4["fs"]
+    a5["web"]
+  end
+  subgraph S2["第 2 层 · 依赖 seam"]
+    b1["llm-deepseek → llm"]
+    b2["fs-local → fs"]
+    b3["web-tavily → web"]
+    b4["web-fetch-http → web"]
+    b5["tools → system-prompt"]
+    b6["agent → sessions"]
+  end
+  subgraph S3["第 3 层 · 依赖 tools / agents"]
+    c1["tool-fs → tools, fs, system-prompt"]
+    c2["tool-web → tools, web, system-prompt"]
+    c3["agent-loop → agents, llm, sessions, system-prompt, tools"]
+  end
+  S1 --> S2 --> S3
+```
 
-**两个空 inject 的模块**是纯服务定义（`session` / `system-prompt` / `llm` / `fs` / `web`）——它们不依赖任何东西，因此可以最先装载，也正是 patch 里排在前面的原因。
+同层内顺序无关；`cordis.patch.yml` 按「依赖从上到下可读」排，不按字母序。
 
 ---
 
-## 3. 契约层（`types.ts` 叶子依赖）
+## 4. 运行时数据流（一次 turn 谁调谁）
+
+静态依赖之外的第二个视角：**一次用户输入在模块间怎么走**。
+
+```mermaid
+sequenceDiagram
+  participant U as 用户
+  participant B as cli/bin
+  participant L as agent-loop
+  participant S as ctx.sessions
+  participant P as ctx.systemPrompt
+  participant M as ctx.llm
+  participant T as ctx.tools
+  participant X as provider（fs/web）
+
+  U->>B: dsh-mini "任务描述"
+  B->>L: agents.run(agent, input)
+  L->>S: append(user/message)
+  loop 每个 step（≤ maxSteps）
+    L->>S: messages(session) 取历史
+    L->>P: assemble() 组装 system
+    L->>M: stream(messages, tools.schemas())
+    M-->>L: text-delta / tool-call 事件流
+    L->>S: append(assistant/message)
+    alt 没有 tool call
+      L-->>B: turn-end（stop）
+    else 有 tool call
+      L->>T: execute(name, args)
+      T->>X: 经 ctx.fs / ctx.web
+      X-->>T: 结果
+      T-->>L: content + isError
+      L->>S: append(tool/result)
+    end
+  end
+  B-->>U: 最终回答（stdout）
+```
+
+**关键点**：`agent-loop` 是唯一调度者，同时依赖 `sessions`、`systemPrompt`、`llm`、`tools` 四个服务——这是它 inject 最长的原因。任何 provider 都不在这条链上出现，只通过 seam 被 `tools` 调用。
+
+---
+
+## 5. 契约层（`types.ts` 之间的类型依赖）
 
 ```mermaid
 flowchart BT
-  llmTypes["llm/llm/types.ts"]
-  sessionTypes["core/session/types.ts"]
-  toolsTypes["core/tools/types.ts"]
-  agentTypes["core/agent/types.ts"]
-  fsTypes["fs/fs/types.ts<br/>（零依赖）"]
-  webTypes["web/web/types.ts<br/>（零依赖）"]
+  llmT["llm/types.ts<br/>零依赖"]
+  fsT["fs/types.ts<br/>零依赖"]
+  webT["web/types.ts<br/>零依赖"]
+  sessT["session/types.ts"]
+  toolsT["tools/types.ts"]
+  agentT["agent/types.ts"]
 
-  sessionTypes -.->|Message, ToolCall| llmTypes
-  toolsTypes -.->|ToolSchema| llmTypes
-  agentTypes -.->|ToolCall| llmTypes
-  agentTypes -.->|Session| sessionTypes
+  sessT -.->|Message, ToolCall| llmT
+  toolsT -.->|ToolSchema| llmT
+  agentT -.->|ToolCall| llmT
+  agentT -.->|Session| sessT
 ```
 
-| 契约文件 | 依赖 | 被谁依赖 |
+| 契约文件 | 依赖 | 提供的关键类型 |
 | --- | --- | --- |
-| `llm/llm/types.ts` | 无 | session、tools、agent 的 types |
-| `fs/fs/types.ts` | 无 | — |
-| `web/web/types.ts` | 无 | — |
-| `core/session/types.ts` | llm types | agent types |
-| `core/tools/types.ts` | llm types | — |
-| `core/agent/types.ts` | llm types、session types | — |
+| `llm/llm/types.ts` | 无 | `Message`、`ToolCall`、`ToolSchema`、`StreamEvent`、`LlmAdapter`、`LlmService` |
+| `fs/fs/types.ts` | 无 | `FsProvider`、`ReadResult`、`FileStat` |
+| `web/web/types.ts` | 无 | `WebProvider`、`SearchResult`、`FetchResult`、`WebErrorCode` |
+| `core/session/types.ts` | llm types | `Session`、`SessionEvent`、`SessionStore`、`EventTypes` |
+| `core/tools/types.ts` | llm types | `ToolDefinition`、`ToolResult`、`ToolsService` |
+| `core/agent/types.ts` | llm types、session types | `AgentHandle`、`AgentDriver`、`AgentEvent`、`AgentsService` |
 
-**硬规则：`types.ts` 永远不 import `index.ts`。** 六条依赖全部指向其它 `types.ts`，所以类型图是 DAG，编译期不可能出现循环引用。
-
----
-
-## 4. 逐模块明细
-
-| 模块 | 路径 | 职责 | ctx key | 代码依赖 |
-| --- | --- | --- | --- | --- |
-| `cli/bin` | `src/cli/bin.ts` | CLI 入口：读 patch、装 loader、REPL/one-shot/stdin | — | agent（type） |
-| `session` | `src/core/session/index.ts`<br/>`types.ts`<br/>`jsonl.ts` | 追加式会话事件日志；JSONL 持久化 provider 同目录 | `ctx.sessions` | llm types |
-| `system-prompt` | `src/core/system-prompt/index.ts` | 提示词分段装配与 runtime context | `ctx.systemPrompt` | 无 |
-| `tools` | `src/core/tools/index.ts`<br/>`types.ts` | 工具注册表、JSON Schema 校验、执行管线 | `ctx.tools` | llm types |
-| `agent` | `src/core/agent/index.ts`<br/>`types.ts` | Agent 句柄与实时注册表 | `ctx.agents` | llm types、session types |
-| `agent-loop` | `src/core/agent-loop/index.ts` | 默认 turn/step 驱动：流式 → 工具 → 回填 | — | agent、llm、session |
-| `llm` | `src/llm/llm/index.ts`<br/>`types.ts` | 模型适配器 seam：消息/流事件/registry | `ctx.llm` | 无 |
-| `llm-deepseek` | `src/llm/llm-deepseek/index.ts` | DeepSeek Chat Completions 适配器（SSE 解析） | — | llm |
-| `fs` | `src/fs/fs/index.ts`<br/>`types.ts` | 文件系统 seam（read/write/stat/readdir） | `ctx.fs` | 无 |
-| `fs-local` | `src/fs/fs-local/index.ts` | 本地磁盘 provider：root 约束、symlink 检查、编码检测 | — | fs |
-| `tool-fs` | `src/fs/tool-fs/index.ts` | `read` / `write` / `edit` 工具 | — | tools（type） |
-| `web` | `src/web/web/index.ts`<br/>`types.ts` | 搜索/抓取 seam、provider 选择与 `WebError` | `ctx.web` | 无 |
-| `web-tavily` | `src/web/web-tavily/index.ts` | Tavily 搜索 provider | — | web（`WebError`） |
-| `web-fetch-http` | `src/web/web-fetch-http/index.ts` | HTTP(S) 抓取：SSRF 防护、DNS 复核、HTML→markdown | — | web（`WebError`） |
-| `tool-web` | `src/web/tool-web/index.ts` | `web_search` / `web_fetch` 工具 | — | tools（type） |
+六条边全部指向 `types.ts`，**没有一条指向 `index.ts`** → 类型图是 DAG，编译期不可能循环引用。
 
 ---
 
-## 5. 对外依赖列表
+## 6. 对外依赖列表
 
-### 5.1 对外暴露的模块（`package.json` → `exports`，15 条）
+### 6.1 对外暴露的模块（`exports` 15 条）
 
 | 导入名 | 源码入口 | 构建产物 | 对外提供 |
 | --- | --- | --- | --- |
@@ -191,9 +360,9 @@ flowchart BT
 | `dsh-mini/system-prompt` | `src/core/system-prompt/index.ts` | `lib/core/system-prompt/index.js` | `ctx.systemPrompt` |
 | `dsh-mini/tools` | `src/core/tools/index.ts` | `lib/core/tools/index.js` | `ctx.tools`、`validateArguments`、Tool 类型 |
 | `dsh-mini/agent` | `src/core/agent/index.ts` | `lib/core/agent/index.js` | `ctx.agents`、Agent 类型 |
-| `dsh-mini/agent-loop` | `src/core/agent-loop/index.ts` | `lib/core/agent-loop/index.js` | 默认 turn 驱动插件 |
+| `dsh-mini/agent-loop` | `src/core/agent-loop/index.ts` | `lib/core/agent-loop/index.js` | 默认 turn 驱动 |
 | `dsh-mini/llm` | `src/llm/llm/index.ts` | `lib/llm/llm/index.js` | `ctx.llm`、Message/StreamEvent 类型 |
-| `dsh-mini/llm-deepseek` | `src/llm/llm-deepseek/index.ts` | `lib/llm/llm-deepseek/index.js` | DeepSeek 适配器插件 |
+| `dsh-mini/llm-deepseek` | `src/llm/llm-deepseek/index.ts` | `lib/llm/llm-deepseek/index.js` | DeepSeek 适配器 |
 | `dsh-mini/fs` | `src/fs/fs/index.ts` | `lib/fs/fs/index.js` | `ctx.fs`、Fs 类型 |
 | `dsh-mini/fs-local` | `src/fs/fs-local/index.ts` | `lib/fs/fs-local/index.js` | 本地文件系统 provider |
 | `dsh-mini/tool-fs` | `src/fs/tool-fs/index.ts` | `lib/fs/tool-fs/index.js` | read/write/edit 工具 |
@@ -202,69 +371,59 @@ flowchart BT
 | `dsh-mini/web-fetch-http` | `src/web/web-fetch-http/index.ts` | `lib/web/web-fetch-http/index.js` | HTTP(S) 抓取 provider |
 | `dsh-mini/tool-web` | `src/web/tool-web/index.ts` | `lib/web/tool-web/index.js` | web_search / web_fetch 工具 |
 
-另有 `dsh-mini/bin` 可执行入口：`bin.dsh-mini → lib/cli/bin.js`，安装后可直接 `dsh-mini "prompt"`。
+可执行入口：`bin.dsh-mini → lib/cli/bin.js`（安装后直接 `dsh-mini "prompt"`）。
 
-### 5.2 第三方运行时依赖（5 个）
+### 6.2 第三方运行时依赖（5 个）
 
-| 包 | 版本 | 被谁使用 | 用途 |
+| 包 | 版本 | 使用方 | 用途 |
 | --- | --- | --- | --- |
 | `cordis` | `^4.0.0-rc.12` | 全部插件 | 插件容器、服务、生命周期 |
 | `@cordisjs/plugin-loader` | `^1.0.0-rc.9` | `cli/bin` | 按 patch 装载插件树 |
-| `@cordisjs/plugin-include` | `^1.2.0` | 组合配置 | 入口列表 include（当前未使用，保留） |
-| `schemastery` | `^3.18.0` | 各插件的 `Config` | 配置 schema 与默认值 |
+| `@cordisjs/plugin-include` | `^1.2.0` | 组合配置 | 入口 include（当前未启用，保留） |
+| `schemastery` | `^3.18.0` | 各插件 `Config` | 配置 schema 与默认值 |
 | `yaml` | `^2.9.1` | `cli/bin` | 解析 `cordis.patch.yml` |
 
-### 5.3 开发依赖（3 个）
+### 6.3 开发依赖（3 个）
 
 | 包 | 版本 | 用途 |
 | --- | --- | --- |
 | `typescript` | `^6.0.3` | 编译与类型检查（strict 全开） |
-| `tsx` | `^4.23.13` | 直接运行 .ts（开发与测试） |
+| `tsx` | `^4.23.13` | 直接运行 .ts |
 | `@types/node` | `^22.20.1` | Node 类型声明 |
 
-### 5.4 Node 内置模块依赖
+### 6.4 Node 内置模块（按文件）
 
-| 内置模块 | 使用方 | 用途 |
+| 内置模块 | 使用文件 | 用途 |
 | --- | --- | --- |
-| `node:fs/promises` | session-jsonl、fs-local | 文件读写 |
-| `node:path` | bin、session-jsonl、fs-local | 路径处理 |
-| `node:url` | bin | `fileURLToPath` 解析入口路径 |
-| `node:readline/promises` | bin | REPL |
-| `node:util` | bin | `inspect` 打印 |
-| `node:http` / `node:https` | web-fetch-http | 自定义 `lookup` 的抓取请求 |
-| `node:dns/promises` | web-fetch-http | 连接时 DNS 复核（SSRF 防护） |
-| `node:net` | web-fetch-http | `isIP` 判断与 `LookupFunction` 类型 |
+| `node:fs` / `node:fs/promises` | `cli/bin`、`session/jsonl`、`fs-local` | 文件读写 |
+| `node:path` | `cli/bin`、`session/jsonl`、`fs-local` | 路径处理 |
+| `node:url` | `cli/bin` | `fileURLToPath` 解析入口 |
+| `node:readline/promises` | `cli/bin` | REPL |
+| `node:util` | `cli/bin` | `inspect` 输出 |
+| `node:http` / `node:https` | `web-fetch-http` | 自定义 `lookup` 的抓取请求 |
+| `node:dns/promises` | `web-fetch-http` | 连接时 DNS 复核（SSRF 防护） |
+| `node:net` | `web-fetch-http` | `isIP`、`LookupFunction` |
+| 全局能力 | `session`、`agent` | `crypto.randomUUID()`、`AbortSignal` |
 
-另有 2 个全局能力隐式依赖：`crypto.randomUUID()`（session/agent 生成 id）、`AbortSignal`（取消传播）。
-
-### 5.5 外部服务依赖
+### 6.5 外部服务（可选，缺 key 时装载不报错）
 
 | 服务 | 地址 | 使用方 | 认证 |
 | --- | --- | --- | --- |
-| DeepSeek Chat Completions | `https://api.deepseek.com`（可覆盖） | `llm-deepseek` | `DEEPSEEK_API_KEY` |
+| DeepSeek Chat Completions | `https://api.deepseek.com` | `llm-deepseek` | `DEEPSEEK_API_KEY` |
 | Tavily Search | `https://api.tavily.com/search` | `web-tavily` | `TAVILY_API_KEY` |
-
-两者都是**可选**的：没有 key 时插件仍然装载，调用时才返回结构化错误。
-
-### 5.6 插件组合（`cordis.patch.yml`，14 行）
-
-```
-llm → llm-deepseek → session → system-prompt → tools → agent → agent-loop
-    → fs → fs-local → tool-fs
-    → web → web-tavily → web-fetch-http → tool-web
-```
-
-顺序即依赖顺序：先空的 seam（llm/session/fs/web），再 provider，最后 consumer（tools/agent-loop）。
 
 ---
 
-## 6. 依赖规则（可机械检查）
+## 7. 依赖规则（可机械检查）
 
-| 编号 | 规则 | 如何检查 |
-| --- | --- | --- |
-| D1 | `types.ts` 不 import 任何 `index.ts` | `grep -E "^import.*index" $(find src -name types.ts)` 应为空 |
-| D2 | seam 的 `index.ts` 不 import 同域 provider | 例如 `src/web/web/index.ts` 不得出现 `web-tavily` |
-| D3 | provider 只 import 本域 seam | 例如 `web-tavily` 只 import `../web/index.ts` |
-| D4 | tool 只 import `core/tools` 的 `ToolDefinition` | `tool-*.ts` 的 import 只有 `cordis`、`schemastery`、`tools` |
-| D5 | 每个模块目录必须有 `index.ts` | `find src -mindepth 2 -maxdepth 3 -type d` 逐个检查 |
-| D6 | 对外只经 `exports` 暴露，不暴露目录内部文件 | `package.json` 的 `exports` 值与 `find src -name "*.ts"` 对照 |
+| 编号 | 规则 | 检查方式 | 当前结果 |
+| --- | --- | --- | --- |
+| D1 | `types.ts` 不得 import 任何 `index.ts` | `grep -l index $(find src -name types.ts)` | PASS（0 处） |
+| D2 | seam 的 `index.ts` 不得 import 本域 provider | `grep -E "web-tavily|web-fetch-http" src/web/web/index.ts` | PASS（0 处） |
+| D3 | provider 只 import 本域 seam | 逐文件查 import | PASS |
+| D4 | `tool-*` 只 import `ToolDefinition` | 查 `tool-*/index.ts` 的 import | PASS（cordis/schemastery/tools） |
+| D5 | 每个模块目录必须有 `index.ts` | 遍历 `src/*/*/` 目录 | PASS |
+| D6 | 对外只经 `exports`，不暴露内部文件 | `exports` 值 vs `find src -type f` | PASS |
+| D7 | 跨域依赖仅允许 core→llm、fs→core、web→core、cli→core | 见 2.3 矩阵 | PASS |
+
+新增 `src/deps/` 时同样受约束：`deps`（seam）不 import provider；`deps-pypi/npm/osv` 只 import `deps`；`deps-walk` 依赖 `deps` 的契约；`tool-deps` 只 import `core/tools` 的 `ToolDefinition`。

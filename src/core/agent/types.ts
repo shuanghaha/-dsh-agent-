@@ -1,0 +1,52 @@
+/**
+ * Agent seam types: the handle contract plugins program against, plus the
+ * live registry surface. `agent-loop` is the default driver implementation.
+ *
+ * Leaf contract: depends only on llm and session seam types.
+ *
+ * @module dsh-mini/agent
+ */
+
+import type { ToolCall } from '../../llm/llm/types.ts'
+import type { Session } from '../session/types.ts'
+
+declare module 'cordis' {
+  interface Context {
+    agents: AgentsService
+  }
+}
+
+export type AgentEndReason = 'stop' | 'max-steps' | 'aborted' | 'error'
+
+export type AgentEvent =
+  | { type: 'turn-start' }
+  | { type: 'text-delta'; text: string }
+  | { type: 'tool-call'; toolCall: ToolCall }
+  | { type: 'tool-result'; toolCallId: string; name: string; content: string; isError: boolean }
+  | { type: 'turn-end'; reason: AgentEndReason; error?: string }
+
+export interface AgentRunOptions {
+  signal?: AbortSignal
+  model?: string
+}
+
+export interface AgentHandle {
+  readonly id: string
+  readonly session: Session
+  /** Controller for the active turn; replaced at the start of every run. */
+  controller: AbortController
+  cancel(): void
+}
+
+export interface AgentDriver {
+  run(agent: AgentHandle, input: string, options?: AgentRunOptions): AsyncIterable<AgentEvent>
+}
+
+export interface AgentsService {
+  create(options?: { id?: string }): AgentHandle
+  get(id: string): AgentHandle | undefined
+  list(): AgentHandle[]
+  /** Install the default driver; the returned disposer removes it. */
+  use(driver: AgentDriver): () => void
+  run(agent: AgentHandle, input: string, options?: AgentRunOptions): AsyncIterable<AgentEvent>
+}

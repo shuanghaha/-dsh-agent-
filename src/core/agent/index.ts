@@ -1,60 +1,20 @@
 /**
- * Agent handle and live registry. The `Agent` contract is the interface plugins
- * program against; `agent-loop` is its default implementation.
+ * Live agent registry: creates handles, binds sessions, and dispatches turns
+ * to the installed driver.
  *
  * @module dsh-mini/agent
  */
 
 import type { Context } from 'cordis'
-import type { ToolCall } from '../../llm/llm/index.ts'
-import type { Session } from '../session/index.ts'
+import type { AgentDriver, AgentHandle } from './types.ts'
+
+export * from './types.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'agent'
 
 /** Services required before this plugin activates. */
 export const inject = ['sessions']
-
-declare module 'cordis' {
-  interface Context {
-    agents: AgentsService
-  }
-}
-
-export type AgentEndReason = 'stop' | 'max-steps' | 'aborted' | 'error'
-
-export type AgentEvent =
-  | { type: 'turn-start' }
-  | { type: 'text-delta'; text: string }
-  | { type: 'tool-call'; toolCall: ToolCall }
-  | { type: 'tool-result'; toolCallId: string; name: string; content: string; isError: boolean }
-  | { type: 'turn-end'; reason: AgentEndReason; error?: string }
-
-export interface AgentRunOptions {
-  signal?: AbortSignal
-  model?: string
-}
-
-export interface AgentHandle {
-  readonly id: string
-  readonly session: Session
-  /** Controller for the active turn; replaced at the start of every run. */
-  controller: AbortController
-  cancel(): void
-}
-
-export interface AgentDriver {
-  run(agent: AgentHandle, input: string, options?: AgentRunOptions): AsyncIterable<AgentEvent>
-}
-
-export interface AgentsService {
-  create(options?: { id?: string }): AgentHandle
-  get(id: string): AgentHandle | undefined
-  list(): AgentHandle[]
-  /** Install the default driver; the returned disposer removes it. */
-  use(driver: AgentDriver): () => void
-  run(agent: AgentHandle, input: string, options?: AgentRunOptions): AsyncIterable<AgentEvent>
-}
 
 /**
  * Register the live agent registry.

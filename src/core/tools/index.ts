@@ -6,47 +6,15 @@
  */
 
 import type { Context } from 'cordis'
-import type { ToolSchema } from '../../llm/llm/index.ts'
+import type { ToolDefinition } from './types.ts'
+
+export * from './types.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'tools'
 
 /** Services required before this plugin activates. */
 export const inject = ['systemPrompt']
-
-declare module 'cordis' {
-  interface Context {
-    tools: ToolsService
-  }
-}
-
-export interface ToolContext {
-  signal?: AbortSignal
-}
-
-export interface ToolResult {
-  content: string
-  isError?: boolean
-}
-
-export interface ToolDefinition {
-  name: string
-  description: string
-  /** JSON Schema describing the model-visible arguments. */
-  parameters: Record<string, unknown>
-  execute(args: Record<string, unknown>, context: ToolContext): ToolResult | Promise<ToolResult>
-}
-
-export interface ToolsService {
-  /** Install a tool; the returned disposer removes it. */
-  register(tool: ToolDefinition): () => void
-  get(name: string): ToolDefinition | undefined
-  list(): ToolDefinition[]
-  /** Tool contracts projected for a model request. */
-  schemas(): ToolSchema[]
-  /** Validate and run a tool call; failures are returned, never thrown. */
-  execute(name: string, args: unknown, context?: ToolContext): Promise<ToolResult>
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)

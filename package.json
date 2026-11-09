@@ -89,7 +89,11 @@
       "types": "./lib/crawl/tool-crawl/index.d.ts",
       "default": "./lib/crawl/tool-crawl/index.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./crawl-deps-npm": {
+      "types": "./lib/crawl/crawl-deps-npm/index.d.ts",
+      "default": "./lib/crawl/crawl-deps-npm/index.js"
+    }
   },
   "files": [
     "lib/**/*.js",

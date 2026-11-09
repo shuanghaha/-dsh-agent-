@@ -100,3 +100,40 @@ test('pool 在任务抛错时中断', async () => {
     /boom/,
   )
 })
+
+test('httpJson 跟随 301 重定向', async () => {
+  const server = createServer((req, res) => {
+    if (req.url === '/old') {
+      res.writeHead(301, { location: '/new' })
+      res.end()
+      return
+    }
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ moved: true }))
+  })
+  const base = await listen(server)
+  try {
+    const data = await httpJson<{ moved: boolean }>(`${base}/old`)
+    assert.equal(data.moved, true)
+  } finally {
+    await close(server)
+  }
+})
+
+test('httpJson 在 maxRedirects=0 时拒绝跟随', async () => {
+  const server = createServer((req, res) => {
+    if (req.url === '/old') {
+      res.writeHead(301, { location: '/new' })
+      res.end()
+      return
+    }
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end('{}')
+  })
+  const base = await listen(server)
+  try {
+    await assert.rejects(() => httpJson(`${base}/old`, { maxRedirects: 0, retries: 0 }), /HTTP 301/)
+  } finally {
+    await close(server)
+  }
+})

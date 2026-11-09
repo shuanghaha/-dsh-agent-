@@ -30,6 +30,7 @@ interface WalkInput {
   seed: string[]
   depth?: number
   maxNodes?: number
+  source?: 'pypi' | 'npm'
 }
 
 /** 把遍历结果压成模型看得懂的摘要（完整数据落盘）。 */
@@ -66,7 +67,7 @@ export function createTool(ctx: Context, maxConflicts: number): ToolDefinition {
   return {
     name: 'crawl_seed',
     description:
-      'Crawl a package dependency tree from public registries (PyPI primary, GitHub verifier) and write nodes.jsonl. Use when the user asks for a dependency tree or package metadata.',
+      'Crawl a package dependency tree from a public registry (pypi or npm, with GitHub as verifier) and write nodes.jsonl. Use when the user asks for a dependency tree or package metadata.',
     parameters: {
       type: 'object',
       properties: {
@@ -77,6 +78,11 @@ export function createTool(ctx: Context, maxConflicts: number): ToolDefinition {
         },
         depth: { type: 'number', minimum: 0, maximum: 5, description: 'Traversal depth, default 2' },
         maxNodes: { type: 'number', minimum: 1, maximum: 500, description: 'Node cap, default 100' },
+        source: {
+          type: 'string',
+          enum: ['pypi', 'npm'],
+          description: 'Registry to crawl, default pypi',
+        },
       },
       required: ['seed'],
       additionalProperties: false,
@@ -86,10 +92,12 @@ export function createTool(ctx: Context, maxConflicts: number): ToolDefinition {
       const seed = (Array.isArray(input.seed) ? input.seed : []).map((label) => ({ label }))
       if (!seed.length) return { content: 'crawl_seed requires a non-empty seed array', isError: true }
 
+      const source = input.source === 'npm' ? 'npm' : 'pypi'
       const result = await ctx.crawl.walk({
         seed,
         maxDepth: typeof input.depth === 'number' ? input.depth : 2,
         maxNodes: typeof input.maxNodes === 'number' ? input.maxNodes : 100,
+        adapters: [source, 'github'],
       })
 
       const stamp = new Date().toISOString().replace(/[:.]/g, '-')

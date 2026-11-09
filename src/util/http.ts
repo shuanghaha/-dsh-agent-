@@ -17,11 +17,14 @@ export interface HttpJsonOptions {
   signal?: AbortSignal
   /** 额外重试次数，默认 2（合计最多 3 次）。 */
   retries?: number
+  /** 跟随重定向的最大跳数，默认 5；0 表示不跟随。 */
+  maxRedirects?: number
 }
 
 /** 一次请求：解压 gzip、读满 body、解析 JSON。 */
 function once<T>(url: string, options: HttpJsonOptions): Promise<T> {
   const { method = 'GET', body, headers = {}, timeoutMs = 20_000, signal } = options
+  const redirects = options.maxRedirects ?? 5
   return new Promise<T>((resolve, reject) => {
     const target = new URL(url)
     const send = target.protocol === 'http:' ? httpRequest : httpsRequest
@@ -45,6 +48,16 @@ function once<T>(url: string, options: HttpJsonOptions): Promise<T> {
       },
       (res) => {
         const status = res.statusCode ?? 0
+        if (status >= 300 && status < 400) {
+          const location = res.headers.location
+          res.resume()
+          if (!location || redirects <= 0) {
+            reject(new Error(`HTTP ${status} (no redirect followed) from ${url}`))
+            return
+          }
+          resolve(once<T>(new URL(location, url).toString(), { ...options, maxRedirects: redirects - 1 }))
+          return
+        }
         if (status < 200 || status >= 300) {
           res.resume()
           reject(new Error(`HTTP ${status} from ${url}`))

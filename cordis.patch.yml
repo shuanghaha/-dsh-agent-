@@ -116,3 +116,9 @@
       config:
         seed: true
         maxConflicts: 5
+
+    - id: crawl-deps-npm
+      name: 'dsh-mini/crawl-deps-npm'
+      config:
+        endpoint: https://registry.npmjs.org
+        timeoutMs: 20000

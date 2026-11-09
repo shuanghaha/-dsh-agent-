@@ -66,11 +66,21 @@ export function parseDeps(requires: string[] | null | undefined): string[] {
   return [...new Set(names)]
 }
 
-/** 从项目主页/源码地址里找 GitHub 仓库 URL（供核验方使用）。 */
+/**
+ * 从项目链接里找 GitHub 仓库根地址（供核验方使用）。
+ *
+ * 注意：`project_urls` 里常有 `Changelog: .../blob/main/CHANGELOG.md` 这类文件路径，
+ * 直接返回会让核验方按文件路径查仓库（404/403）。因此只取 owner/repo 两段重建根地址，
+ * 并优先看 `Source` / `Repository` / `Homepage` / `Code`。
+ */
 export function findRepoUrl(projectUrls: Record<string, string | null> | null | undefined): string | undefined {
-  for (const value of Object.values(projectUrls ?? {})) {
-    if (typeof value === 'string' && /^https?:\/\/github\.com\/[^/]+\/[^/]+/.test(value)) {
-      return value.replace(/\/+$/, '').replace(/\.git$/, '')
+  const entries = Object.entries(projectUrls ?? {})
+  const preferred = [/^(source|repository|homepage|code|git)$/i, /./]
+  for (const pattern of preferred) {
+    for (const [key, value] of entries) {
+      if (!pattern.test(key) || typeof value !== 'string') continue
+      const match = /^https?:\/\/github\.com\/([^/\s]+)\/([^/\s#?]+)/.exec(value)
+      if (match) return `https://github.com/${match[1]}/${match[2]!.replace(/\.git$/, '')}`
     }
   }
   return undefined

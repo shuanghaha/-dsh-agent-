@@ -64,6 +64,17 @@ test('findRepoUrl 从 project_urls 提取 GitHub 地址', () => {
   assert.equal(findRepoUrl(null), undefined)
 })
 
+test('findRepoUrl 把 blob 文件路径还原成仓库根，并优先 Source', () => {
+  assert.equal(
+    findRepoUrl({ Changelog: 'https://github.com/a/b/blob/main/CHANGELOG.md' }),
+    'https://github.com/a/b',
+  )
+  assert.equal(
+    findRepoUrl({ Changelog: 'https://github.com/a/wrong/blob/main/x.md', Source: 'https://github.com/a/right' }),
+    'https://github.com/a/right',
+  )
+})
+
 test('lastRelease 取所有版本中的最大上传时间', () => {
   assert.equal(lastRelease(FIXTURE.releases), '2026-05-14T19:25:27')
   assert.equal(lastRelease({}), undefined)

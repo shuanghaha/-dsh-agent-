@@ -35,9 +35,11 @@ interface WalkInput {
 
 /** 把遍历结果压成模型看得懂的摘要（完整数据落盘）。 */
 export function summarize(result: CrawlResult, maxConflicts = 5): string {
+  const modeled = result.records.filter((record) => record.extractedBy === 'model').length
   const lines = [
-    `nodes: ${result.records.length}（visited ${result.visited}，failed ${result.failed}，truncated ${result.truncated}）`,
-  ]
+    `nodes: ${result.records.length}（adapter ${result.records.length - modeled}，model ${modeled}；visited ${result.visited}，failed ${result.failed}，truncated ${result.truncated}）`,
+    modeled ? '⚠ model 提取的结果不可复现，不应计入主数据集' : '',
+  ].filter(Boolean)
   const verified = result.records.filter((record) => {
     const by = record.verifiedBy
     return Array.isArray(by) && by.length >= 2

@@ -93,6 +93,10 @@
     "./crawl-deps-npm": {
       "types": "./lib/crawl/crawl-deps-npm/index.d.ts",
       "default": "./lib/crawl/crawl-deps-npm/index.js"
+    },
+    "./crawl-extract-model": {
+      "types": "./lib/crawl/crawl-extract-model/index.d.ts",
+      "default": "./lib/crawl/crawl-extract-model/index.js"
     }
   },
   "files": [

@@ -90,3 +90,29 @@
         searchTimeoutMs: 30000
         fetchTimeoutMs: 30000
         fetchMaxOutputChars: 200000
+
+    # ---- crawl seam ------------------------------------------------------
+    - id: crawl
+      name: 'dsh-mini/crawl'
+      config:
+        cacheDir: .local/crawl-cache
+        cacheTtlMs: 86400000
+
+    - id: crawl-deps-pypi
+      name: 'dsh-mini/crawl-deps-pypi'
+      config:
+        endpoint: https://pypi.org
+        timeoutMs: 20000
+
+    - id: crawl-deps-github
+      name: 'dsh-mini/crawl-deps-github'
+      config:
+        endpoint: https://api.github.com
+        tokenEnv: GITHUB_TOKEN
+        timeoutMs: 20000
+
+    - id: tool-crawl
+      name: 'dsh-mini/tool-crawl'
+      config:
+        seed: true
+        maxConflicts: 5

@@ -73,6 +73,22 @@
       "types": "./lib/web/tool-web/index.d.ts",
       "default": "./lib/web/tool-web/index.js"
     },
+    "./crawl": {
+      "types": "./lib/crawl/crawl/index.d.ts",
+      "default": "./lib/crawl/crawl/index.js"
+    },
+    "./crawl-deps-pypi": {
+      "types": "./lib/crawl/crawl-deps-pypi/index.d.ts",
+      "default": "./lib/crawl/crawl-deps-pypi/index.js"
+    },
+    "./crawl-deps-github": {
+      "types": "./lib/crawl/crawl-deps-github/index.d.ts",
+      "default": "./lib/crawl/crawl-deps-github/index.js"
+    },
+    "./tool-crawl": {
+      "types": "./lib/crawl/tool-crawl/index.d.ts",
+      "default": "./lib/crawl/tool-crawl/index.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

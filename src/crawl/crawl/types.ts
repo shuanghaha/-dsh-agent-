@@ -70,6 +70,8 @@ export interface CrawlResult {
   visited: number
   /** 展开失败的节点数。 */
   failed: number
+  /** 命中缓存的节点数。 */
+  cached: number
 }
 
 export interface CrawlService {

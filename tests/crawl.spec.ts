@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 import { Context } from 'cordis'
 import * as crawl from '../src/crawl/crawl/index.ts'
@@ -33,8 +36,10 @@ function fakeAdapter(name: string, options: FakeOptions = {}): CrawlAdapter {
 }
 
 async function setup(...adapters: CrawlAdapter[]) {
+  // 每个用例用独立缓存目录，避免用例之间命中彼此的缓存
+  const cacheDir = await mkdtemp(join(tmpdir(), 'crawl-walk-'))
   const ctx = new Context()
-  await ctx.plugin(crawl)
+  await ctx.plugin(crawl, { cacheDir, cacheTtlMs: 60_000 })
   for (const adapter of adapters) ctx.crawl.use(adapter)
   return ctx
 }

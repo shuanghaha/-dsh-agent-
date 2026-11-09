@@ -29,8 +29,10 @@ export function mergeRecords(
 
   for (const { source, record: extra } of contributions) {
     sources[source] = extra
-    if (!verifiedBy.includes(source)) verifiedBy.push(source)
+    // 核验失败（无字段可用）不算「核验过」：源名只留在 sources 里备查，
+    // 否则 verifiedBy 会谎报「两源一致」——PRD 第 6 章规则 6。
     if (extra.error !== undefined) continue
+    if (!verifiedBy.includes(source)) verifiedBy.push(source)
     for (const [field, value] of Object.entries(extra)) {
       if (field === 'error') continue
       if (!(field in record)) {

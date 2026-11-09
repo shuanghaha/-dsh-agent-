@@ -165,3 +165,13 @@ test('mergeRecords 只补齐缺失字段，不覆盖主源已有值', () => {
   assert.equal(merged.stars, 10)
   assert.deepEqual(merged.conflicts, ['license'])
 })
+
+test('核验失败时不把该源计入 verifiedBy（避免谎报双源）', () => {
+  const merged = mergeRecords(
+    { package: 'a', license: 'MIT', verifiedBy: ['pypi'] },
+    [{ source: 'github', record: { error: 'HTTP 403 from https://api.github.com/repos/a/b' } }],
+  )
+  assert.deepEqual(merged.verifiedBy, ['pypi'])
+  const sources = merged.sources as Record<string, Record<string, unknown>>
+  assert.match(String(sources.github?.error), /HTTP 403/)
+})

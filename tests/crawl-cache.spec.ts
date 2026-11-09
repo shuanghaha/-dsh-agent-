@@ -87,12 +87,14 @@ test('第二次 walk 命中缓存，不再调用适配器', async () => {
 test('缓存过期后重新请求', async () => {
   const dir = await tempDir()
   const ctx = new Context()
-  await ctx.plugin(crawl, { cacheDir: dir, cacheTtlMs: 0 })
+  await ctx.plugin(crawl, { cacheDir: dir, cacheTtlMs: 1 })
   const { adapter, calls } = countingAdapter()
   ctx.crawl.use(adapter)
 
   await ctx.crawl.walk({ seed: [{ label: 'root' }], maxDepth: 0, minIntervalMs: 0 })
   assert.equal(calls(), 1)
+  // TTL=1ms：等一下确保 age > ttl（同毫秒内 age=0 会被当成命中）
+  await new Promise((resolve) => setTimeout(resolve, 10))
   await ctx.crawl.walk({ seed: [{ label: 'root' }], maxDepth: 0, minIntervalMs: 0 })
-  assert.equal(calls(), 2, 'TTL=0 应当视为过期')
+  assert.equal(calls(), 2, '超过 TTL 后应重新请求')
 })

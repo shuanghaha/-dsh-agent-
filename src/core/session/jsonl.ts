@@ -50,12 +50,13 @@ function parseSession(filename: string, content: string): Session | undefined {
 
 export function createStore(ctx: Context, config: ResolvedConfig): SessionStore {
   const dir = resolve(config.dir)
-  let ready = false
+  let ready: Promise<void> | null = null
+  /** 写入串行链：事件顺序是重放的语义基础，不能被并发写入打乱。 */
+  let writing: Promise<void> = Promise.resolve()
 
-  const ensureDir = async (): Promise<void> => {
-    if (ready) return
-    await mkdir(dir, { recursive: true })
-    ready = true
+  const ensureDir = (): Promise<void> => {
+    ready ??= mkdir(dir, { recursive: true }).then(() => undefined)
+    return ready
   }
 
   return {
@@ -78,13 +79,16 @@ export function createStore(ctx: Context, config: ResolvedConfig): SessionStore 
       }
       return sessions
     },
-    async append(session, event) {
-      await ensureDir()
-      await appendFile(
-        join(dir, `${encodeURIComponent(session.id)}${SUFFIX}`),
-        `${JSON.stringify(event)}\n`,
-        'utf8',
-      )
+    append(session, event) {
+      const file = join(dir, `${encodeURIComponent(session.id)}${SUFFIX}`)
+      const line = `${JSON.stringify(event)}\n`
+      const task = writing.then(async () => {
+        await ensureDir()
+        await appendFile(file, line, 'utf8')
+      })
+      // 单条写入失败不能中断链；错误仍返回给调用方（session 层负责记日志）
+      writing = task.catch(() => undefined)
+      return task
     },
   }
 }

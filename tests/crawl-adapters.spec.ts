@@ -86,6 +86,17 @@ test('maintainerCount 在 maintainer 为 null 时数邮箱', () => {
   assert.equal(maintainerCount({ maintainer: null, maintainer_email: '' }), 0)
 })
 
+test('maintainerCount 回退到 author_email（单人项目只填作者）', () => {
+  assert.equal(
+    maintainerCount({ maintainer: null, maintainer_email: null, author: 'Kim Davies', author_email: 'kim@example.com' }),
+    1,
+  )
+  assert.equal(
+    maintainerCount({ maintainer: null, maintainer_email: 'a@x.com, b@x.com', author_email: 'c@x.com' }),
+    2,
+  )
+})
+
 test('toRecord 产出 PRD 约定的字段', () => {
   const record = toRecord(FIXTURE as never, 'https://pypi.org/pypi/requests/json')
   assert.equal(record.package, 'requests')

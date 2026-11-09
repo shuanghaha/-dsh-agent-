@@ -38,6 +38,8 @@ interface PypiMeta {
     license?: string | null
     maintainer?: string | null
     maintainer_email?: string | null
+    author?: string | null
+    author_email?: string | null
     requires_dist?: string[] | null
     project_urls?: Record<string, string | null> | null
   }
@@ -97,13 +99,22 @@ export function lastRelease(releases: PypiMeta['releases']): string | undefined 
   return latest
 }
 
-/** 维护者数量：`maintainer` 常为 null，退化为数 `maintainer_email` 里的 `<`。 */
+/**
+ * 维护者数量。
+ *
+ * 回退链：`maintainer` → `maintainer_email` → `author_email`。
+ * 单人项目（如 idna）通常只填 `author` / `author_email`，只看 maintainer 会系统性记 0。
+ */
 export function maintainerCount(info: PypiMeta['info']): number {
   if (info.maintainer) {
     return info.maintainer.split(',').map((item) => item.trim()).filter(Boolean).length
   }
-  const emails = info.maintainer_email ?? ''
-  return (emails.match(/</g) ?? []).length || (emails.trim() ? 1 : 0)
+  const raw = info.maintainer_email || info.author_email || ''
+  if (!raw.trim()) return 0
+  // 标准格式是 `名字 <email>, 名字 <email>`；也有只填 `a@x.com, b@x.com` 的包
+  const byAngle = (raw.match(/</g) ?? []).length
+  if (byAngle) return byAngle
+  return raw.split(',').map((item) => item.trim()).filter(Boolean).length
 }
 
 export function toRecord(meta: PypiMeta, sourceUrl: string): Record<string, unknown> {

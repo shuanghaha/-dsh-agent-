@@ -44,14 +44,34 @@ export function apply(ctx: Context): void {
       }
     },
     async search(request) {
-      const provider = providers.find((candidate) => typeof candidate.search === 'function')
-      if (!provider?.search) throw new WebError('unavailable', 'no web search provider is registered')
-      return provider.search(request)
+      const candidates = providers.flatMap((candidate) =>
+        typeof candidate.search === "function" ? [candidate.search] : [],
+      )
+      if (!candidates.length) throw new WebError("unavailable", "no web search provider is registered")
+      let lastError: unknown
+      for (const search of candidates) {
+        try {
+          return await search(request)
+        } catch (error) {
+          lastError = error // 主通道失败自动切下一个 provider（failover）
+        }
+      }
+      throw lastError ?? new WebError("unavailable", "all web search providers failed")
     },
     async fetch(request) {
-      const provider = providers.find((candidate) => typeof candidate.fetch === 'function')
-      if (!provider?.fetch) throw new WebError('unavailable', 'no web fetch provider is registered')
-      return provider.fetch(request)
+      const candidates = providers.flatMap((candidate) =>
+        typeof candidate.fetch === "function" ? [candidate.fetch] : [],
+      )
+      if (!candidates.length) throw new WebError("unavailable", "no web fetch provider is registered")
+      let lastError: unknown
+      for (const fetch of candidates) {
+        try {
+          return await fetch(request)
+        } catch (error) {
+          lastError = error
+        }
+      }
+      throw lastError ?? new WebError("unavailable", "all web fetch providers failed")
     },
     ready() {
       return {

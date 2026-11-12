@@ -218,3 +218,50 @@ test('tool-web 注册两个工具并标记外部内容', async () => {
   assert.match(fetched.content, /Title: Page/)
   assert.match(fetched.content, /body$/)
 })
+
+
+test('search 主通道失败时自动 failover 到下一个 provider', async () => {
+  const ctx = new Context()
+  await ctx.plugin(web)
+  ctx.web.use({
+    search: async () => {
+      throw new Error('primary down')
+    },
+  })
+  ctx.web.use({
+    search: async () => [{ title: 'from-backup', url: 'https://backup.example', content: 'x' }],
+  })
+  const results = await ctx.web.search({ query: 'q' })
+  assert.equal(results[0]!.title, 'from-backup')
+})
+
+test('search 全部 provider 失败时抛最后一个错误', async () => {
+  const ctx = new Context()
+  await ctx.plugin(web)
+  ctx.web.use({
+    search: async () => {
+      throw new Error('first failed')
+    },
+  })
+  ctx.web.use({
+    search: async () => {
+      throw new Error('second failed')
+    },
+  })
+  await assert.rejects(() => ctx.web.search({ query: 'q' }), /second failed/)
+})
+
+test('fetch 同样支持 failover', async () => {
+  const ctx = new Context()
+  await ctx.plugin(web)
+  ctx.web.use({
+    fetch: async () => {
+      throw new Error('fetch primary down')
+    },
+  })
+  ctx.web.use({
+    fetch: async () => ({ url: 'https://ok.example', content: 'ok', contentType: 'text/markdown', truncated: false }),
+  })
+  const result = await ctx.web.fetch({ url: 'https://ok.example' })
+  assert.equal(result.content, 'ok')
+})

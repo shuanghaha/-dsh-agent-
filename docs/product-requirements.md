@@ -16,7 +16,7 @@
 | 库 | 15 个模块以 `dsh-mini/<模块>` 导出，可被其他项目引用 |
 | 组合 | 全部能力是 Cordis 插件，通过 `cordis.patch.yml` 增删 |
 
-**当前状态**：harness 已完整实现并通过验证（15 个模块、23 个源文件、2710 行、35 个测试全过）；本期新增**爬虫域（crawl）**，支持 **PyPI + GitHub 双源采集与交叉核验**（npm / OSV 适配器在 M2）。
+**当前状态**：harness 与爬虫域均已实现并通过验证（22 个模块、34 个源文件、4055 行、88 个测试全过、24 条 exports）。爬虫域支持 **PyPI + npm + GitHub 三源采集与交叉核验**、落盘缓存与可复现输出；Web 域支持 **DeepSeek 搜索/抓取 + Tavily 双 provider 自动 failover**；新增**单层子代理（task 工具）**用于任务级并行。OSV 适配器留 M3。
 
 ## 2. 背景与问题
 
@@ -68,6 +68,7 @@
 - **不做实时监控**：一次性采集，不做定时增量
 - **不做 Web UI**：CLI 与文件产出足够
 - **不做分布式**：单机单进程
+- **不做深层子代理编排**：v1 支持**单层**子代理（`task` 工具，子代理不能再派生），不做 scope 权限隔离与多级派生
 - **不做登录态采集**：只访问公开只读接口
 
 ## 4. 用户与场景
@@ -104,12 +105,15 @@
 | FR-03 | 工具注册与执行：schema 投影、JSON Schema 子集校验、失败归一化 | `core/tools` |
 | FR-04 | 文件工具：read / write / edit | `fs/tool-fs` |
 | FR-05 | 文件系统 seam：root 约束、symlink 拒绝、编码检测 | `fs/fs` + `fs/fs-local` |
-| FR-06 | Web 能力：搜索（Tavily）与抓取（HTTP + SSRF 防护 + HTML→markdown） | `web/web` + 2 provider + `tool-web` |
+| FR-06 | Web 能力：搜索与抓取，**DeepSeek（主力，服务端代抓）+ Tavily（备）+ 自动 failover**；直抓路径含 SSRF 防护 + HTML→markdown | `web/web` + 3 provider + `tool-web` |
 | FR-07 | 会话：追加式事件日志、消息投影、JSONL 持久化 | `core/session` |
 | FR-08 | 组合：`cordis.patch.yml` 14 行插件组合、loader 解析 | `cli/bin` + patch |
 | FR-09 | 提示词装配：persona + 插件注册段 + runtime context | `core/system-prompt` |
 | FR-10 | Agent 循环：turn/step、工具派发、取消传播 | `core/agent` + `core/agent-loop` |
-| FR-11 | JSON HTTP 客户端：gzip、IPv4 优先、超时重试、并发池 | `src/util/http.ts` |
+| FR-11 | JSON HTTP 客户端：gzip、IPv4 优先、超时重试、重定向跟随 | `src/util/http.ts` |
+| FR-12 | DeepSeek 搜索/抓取 provider：服务端代抓，绕开本机网络出口限制；复用 DEEPSEEK_API_KEY | `web/web-deepseek` |
+| FR-13 | 搜索/抓取 provider 自动 failover：主通道失败切换下一个，全部失败抛最后错误 | `web/web/index.ts` |
+| FR-14 | 单层子代理：`task` 工具派生新 Agent（新 session 隔离）执行子任务并回传摘要，深度守卫防递归 | `core/tool-task` |
 
 ### 5.2 爬虫能力（本期）
 
@@ -208,7 +212,7 @@
 | --- | --- | --- | --- |
 | M0 | 地基 | harness 完成（15 模块/2710 行/35 测试）、`util/http`、三数据源字段摸底 | ✅ 已完成 |
 | M1 | 能跑出数据 | 四个模块就位；`requests` 深度 2 得到 5 节点（1 根 + 4 依赖）、`pandas` 得到 4 节点且 `tzdata` 被两个父节点引用只记一次（去重生效）；双源核验覆盖 100%；至少 1 个 license 冲突被标记 | ✅ 已完成 |
-| M2 | 可复现 | 缓存（47.7s→3.6s）、npm 适配器（152 行）、模型兜底（`extractedBy: model`）、两次运行排除 `fetchedAt` 后逐字节相同 | ✅ 已完成（OSV 留 M3） |
+| M2 | 可复现 | 缓存（47.7s→3.6s）、npm 适配器（152 行）、模型兜底（`extractedBy: model`）、两次运行排除 `fetchedAt` 后逐字节相同；另完成 DeepSeek 搜索/抓取、provider failover、单层子代理（task） | ✅ 已完成（OSV 留 M3） |
 | M3 | 扩展 | 更多适配器、`docs/<域>/<文件>.md` 文件级文档 | v2 |
 
 ## 12. 风险与开放问题

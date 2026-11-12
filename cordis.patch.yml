@@ -119,6 +119,11 @@
         tokenEnv: GITHUB_TOKEN
         timeoutMs: 20000
 
+    - id: tool-task
+      name: 'dsh-mini/tool-task'
+      config:
+        maxDepth: 1
+
     - id: tool-crawl
       name: 'dsh-mini/tool-crawl'
       config:

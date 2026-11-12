@@ -101,6 +101,10 @@
     "./web-deepseek": {
       "types": "./lib/web/web-deepseek/index.d.ts",
       "default": "./lib/web/web-deepseek/index.js"
+    },
+    "./tool-task": {
+      "types": "./lib/core/tool-task/index.d.ts",
+      "default": "./lib/core/tool-task/index.js"
     }
   },
   "files": [

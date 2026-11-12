@@ -16,6 +16,8 @@ declare module 'cordis' {
 
 export interface ToolContext {
   signal?: AbortSignal
+  /** 调用链深度：主代理派发的工具为 1，其子代理派发的工具为 2。用于限制子代理嵌套。 */
+  depth?: number
 }
 
 export interface ToolResult {

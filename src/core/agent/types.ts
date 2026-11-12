@@ -28,6 +28,8 @@ export type AgentEvent =
 export interface AgentRunOptions {
   signal?: AbortSignal
   model?: string
+  /** 本轮调用的嵌套深度：主代理为 0（缺省），其派生的子代理为 1。 */
+  depth?: number
 }
 
 export interface AgentHandle {

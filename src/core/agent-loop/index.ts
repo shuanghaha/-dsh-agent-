@@ -85,7 +85,10 @@ async function* runTurn(
       }
 
       for (const call of toolCalls) {
-        const result = await ctx.tools.execute(call.name, call.arguments, { signal: controller.signal })
+        const result = await ctx.tools.execute(call.name, call.arguments, {
+          signal: controller.signal,
+          depth: (options?.depth ?? 0) + 1,
+        })
         const isError = result.isError ?? false
         ctx.sessions.append(agent.session, EventTypes.toolResult, {
           toolCallId: call.id,

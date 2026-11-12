@@ -97,6 +97,10 @@
     "./crawl-extract-model": {
       "types": "./lib/crawl/crawl-extract-model/index.d.ts",
       "default": "./lib/crawl/crawl-extract-model/index.js"
+    },
+    "./web-deepseek": {
+      "types": "./lib/web/web-deepseek/index.d.ts",
+      "default": "./lib/web/web-deepseek/index.js"
     }
   },
   "files": [

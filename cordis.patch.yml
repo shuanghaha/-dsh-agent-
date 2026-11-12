@@ -65,6 +65,14 @@
     - id: web
       name: 'dsh-mini/web'
 
+    - id: web-deepseek
+      name: 'dsh-mini/web-deepseek'
+      config:
+        endpoint: https://api.deepseek.com
+        apiKeyEnv: DEEPSEEK_API_KEY
+        maxResults: 8
+        timeoutMs: 30000
+
     - id: web-search-tavily
       name: 'dsh-mini/web-tavily'
       config:

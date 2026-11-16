@@ -31,24 +31,12 @@ export const LOGO_BITMAP: string[] = (() => {
  *
  * 两个像素都亮 → `█`；仅上亮 → `▀`（前景色）；仅下亮 → `▄`（前景色）；都不亮 → 空格。
  */
-export function bitmapToHalfBlocks(bitmap: readonly string[], colorFn: (s: string) => string): string[] {
-  const rows: string[] = []
-  for (let r = 0; r < bitmap.length; r += 2) {
-    const top = bitmap[r]!
-    const bottom = bitmap[r + 1] ?? '0'.repeat(bitmap[r]!.length)
-    let line = ''
-    for (let c = 0; c < top.length; c++) {
-      const t = top[c] === '1'
-      const b = bottom[c] === '1'
-      line += t && b ? '█' : t ? '▀' : b ? '▄' : ' '
-    }
-    rows.push(colorFn(line))
-  }
-  return rows
+export function bitmapToBlocks(bitmap: readonly string[], colorFn: (s: string) => string): string[] {
+  return bitmap.map((row) => colorFn(row.replace(/1/g, '█').replace(/0/g, ' ')))
 }
 
 export function logoLines(fns: ThemeFns): string[] {
-  return bitmapToHalfBlocks(LOGO_BITMAP, fns.blue)
+  return bitmapToBlocks(LOGO_BITMAP, fns.blue)
 }
 
 export interface HeaderOptions {

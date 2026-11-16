@@ -5,7 +5,7 @@
  */
 
 import { Loader, Markdown, Text, styleText, parseColor, getTerminalColorMode } from '@earendil-works/pi-tui'
-import type { TUI } from '@earendil-works/pi-tui'
+import type { TUI, Container } from '@earendil-works/pi-tui'
 import type { ThemeFns } from './theme.ts'
 import { COLORS, toolRow } from './theme.ts'
 
@@ -67,20 +67,21 @@ export class TurnRenderer {
 
   constructor(
     private readonly tui: TUI,
+    private readonly transcript: Container,
     private readonly fns: ThemeFns,
     loaderMessage = 'Thinking…',
   ) {
-    this.loader = new Loader(tui, fns.orange, fns.dim, loaderMessage, {
+    this.loader = new Loader(this.tui, fns.orange, fns.dim, loaderMessage, {
       frames: ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'],
       intervalMs: 80,
     })
-    this.tui.addChild(this.loader)
+    this.transcript.addChild(this.loader)
     this.loader.start()
   }
 
   /** 用户回显（发送即打印 `> …`）。 */
   echoUser(text: string): void {
-    this.tui.addChild(new Text(this.fns.faint('> ') + this.fns.text(text)))
+    this.transcript.addChild(new Text(this.fns.faint('> ') + this.fns.text(text)))
   }
 
   onDelta(text: string): void {
@@ -93,7 +94,7 @@ export class TurnRenderer {
     if (!this.md) {
       const prefix = this.firstSection ? this.fns.orange('● ') : ''
       this.md = new Markdown(prefix + this.buffer, 0, 0, markdownTheme(this.fns) as never)
-      this.tui.addChild(this.md)
+      this.transcript.addChild(this.md)
       this.firstSection = false
     }
     if (!this.timer) {
@@ -126,7 +127,7 @@ export class TurnRenderer {
     this.closeSection()
     this.tools++
     const row = new Text(toolRow(`▓ ${name} ${summarizeJson(argsJson)} (ctrl+o to expand)`, false))
-    this.tui.addChild(row)
+    this.transcript.addChild(row)
     this.toolEntries.push({ name, row, detail: '', failed: false })
   }
 
@@ -151,7 +152,7 @@ export class TurnRenderer {
       if (this.statusLine) {
         // 重排：把状态行放回末尾
         this.tui.removeChild(this.statusLine)
-        this.tui.addChild(this.statusLine)
+        this.transcript.addChild(this.statusLine)
       }
       this.expandedDetail = null
       return
@@ -162,13 +163,13 @@ export class TurnRenderer {
       styleText(entry.detail, { fg: parseColor(COLORS.dim), bg: parseColor('#141413') }, getTerminalColorMode()),
     )
     if (this.statusLine) this.tui.removeChild(this.statusLine)
-    this.tui.addChild(component)
-    if (this.statusLine) this.tui.addChild(this.statusLine)
+    this.transcript.addChild(component)
+    if (this.statusLine) this.transcript.addChild(this.statusLine)
     this.expandedDetail = { entry, component }
   }
 
   /** turn 结束：刷新缓冲、清 Loader、打印统计行。 */
-  end(reason: string, failed: boolean): void {
+  end(reason: string): void {
     if (this.loader) {
       this.tui.removeChild(this.loader)
       this.loader.stop()
@@ -177,17 +178,16 @@ export class TurnRenderer {
     this.closeSection()
     const seconds = ((Date.now() - this.startedAt) / 1000).toFixed(1)
     if (reason === 'aborted') {
-      this.tui.addChild(new Text(this.fns.dim('● (cancelled)')))
+      this.transcript.addChild(new Text(this.fns.dim('● (cancelled)')))
       return
     }
     if (reason === 'error') {
-      this.tui.addChild(new Text(this.fns.red('● ✖ turn failed')))
+      this.transcript.addChild(new Text(this.fns.red('● ✖ turn failed')))
       return
     }
     this.statusLine = new Text(
       this.fns.orange('● ') + this.fns.dim(`1 turn · ${this.tools} tools · ${seconds}s`),
     )
-    this.tui.addChild(this.statusLine)
-    void failed
-  }
+    this.transcript.addChild(this.statusLine)
+      }
 }

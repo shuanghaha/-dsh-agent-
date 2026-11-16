@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { LOGO_BITMAP, bitmapToHalfBlocks, LOGO_COLS, LOGO_ROWS } from '../src/app/brand.ts'
+import { LOGO_BITMAP, bitmapToBlocks, LOGO_COLS, LOGO_ROWS } from '../src/app/brand.ts'
 import { summarizeJson } from '../src/app/mapping.ts'
 
 test('DSH 位图尺寸与形状', () => {
@@ -18,15 +18,15 @@ test('DSH 位图尺寸与形状', () => {
   assert.equal(s[2], '01111')
 })
 
-test('半块渲染：5 行像素 → 3 行字符，字符集受限', () => {
-  const lines = bitmapToHalfBlocks(LOGO_BITMAP, (s) => s)
-  assert.equal(lines.length, 3)
+test('全块渲染：5 行像素 → 5 行字符，无缝字符集', () => {
+  const lines = bitmapToBlocks(LOGO_BITMAP, (s) => s)
+  assert.equal(lines.length, LOGO_ROWS)
   for (const line of lines) {
     assert.equal(line.length, LOGO_COLS)
-    for (const ch of line) assert.ok(['█', '▀', '▄', ' '].includes(ch), `unexpected char ${ch}`)
+    for (const ch of line) assert.ok(['█', ' '].includes(ch), `unexpected char ${ch}`)
   }
-  // 第 1 行 = 像素行 0+1：D 的 2-4 列两行都亮 → █
-  assert.match(lines[0]!, /█/)
+  // 第 1 行：D 的顶部 01111 → 空格 + 4 个块
+  assert.match(lines[0]!, / ████ /)
 })
 
 test('summarizeJson 截断超长参数', () => {

@@ -1,12 +1,25 @@
 /**
- * TUI 主循环：装配 pi-tui，消费 `ctx.agents.run()` 事件流。
+ * TUI 主循环：TuiAltScreen 全屏布局（消息区滚动 + 输入区吸底），消费 `ctx.agents.run()` 事件流。
  *
  * 设计契约：core 域零改动——本模块只订阅 `AgentEvent` 并渲染。
  *
  * @module dsh-mini/app
  */
 
-import { ProcessTerminal, TuiMainScreen, Editor, Text, matchesKey, styleText, parseColor, getTerminalColorMode } from '@earendil-works/pi-tui'
+import {
+  ProcessTerminal,
+  TuiAltScreen,
+  Editor,
+  Text,
+  matchesKey,
+  styleText,
+  parseColor,
+  getTerminalColorMode,
+  Container,
+  ScrollView,
+  VStack,
+  isViewportTUI,
+} from '@earendil-works/pi-tui'
 import type { TUI } from '@earendil-works/pi-tui'
 import type { Context } from 'cordis'
 import type { AgentHandle } from '../core/agent/index.ts'
@@ -26,49 +39,69 @@ export interface StartTuiOptions {
 }
 
 /**
- * 启动 TUI。阻塞至用户退出；返回退出码。
+ * 启动 TUI（AltScreen：消息区滚动 + 输入区吸底）。阻塞至用户退出；返回退出码。
  */
 export async function startTui(ctx: Context, options: StartTuiOptions): Promise<number> {
-  const fns: ThemeFns = themeFns()
+  const fns = themeFns()
   const terminal = new ProcessTerminal()
-  const tui: TUI = new TuiMainScreen(terminal)
+  const tui: TUI = new TuiAltScreen(terminal)
 
   const sessionName = options.sessionName || 'default'
   const model = options.model ?? 'deepseek-v4-flash'
   const version = options.version ?? 'dev'
 
-  // ① 品牌头部块
-  for (const line of headerLines({ version, model, sessionName, cwd: options.cwd }, fns)) {
-    tui.addChild(new Text(line))
-  }
-  tui.addChild(new Text(fns.faint('esc interrupt · ctrl+c cancel/exit · ctrl+o expand tools · /help')))
+  // ① transcript：消息流容器（ScrollView 托管滚动，自动跟随末尾）
+  const transcript = new Container()
 
-  // ② 回放（历史会话）
+  // ② 品牌头部块 + 快捷键速览（进 transcript，随消息滚动）
+  for (const line of headerLines({ version, model, sessionName, cwd: options.cwd }, fns)) {
+    transcript.addChild(new Text(line))
+  }
+  transcript.addChild(new Text(fns.faint('esc interrupt · ctrl+c cancel/exit · ctrl+o expand tools · /help')))
+
+  // ③ 回放（历史会话）
   const existing = ctx.sessions.get(sessionName)
   if (existing && existing.events.length) {
-    replaySession(ctx, tui, existing, fns)
+    replaySession(ctx, transcript, existing, fns)
   }
 
-  // ③ 底部状态行（常驻；后续 turn 更新其文本）
-  const status = new Text(fns.text(`${fns.green('●')} full  $--  0s`))
+  // ④ 底部固定区：状态行 → 输入行 → 模式提示行
+  const statusText = new Text(`${fns.green('●')} full  $--  0 turns · 0 tools`)
   const statusCommands = new Text(
     fns.dim('tools') + '  ' + fns.dim('sessions') + '  ' + fns.text('[/help]'),
   )
   const effortLine = new Text(fns.dim('● medium · /effort'))
-  tui.addChild(status)
-  tui.addChild(statusCommands)
-  tui.addChild(effortLine)
-
-  // ④ 输入行
   const editor = new Editor(tui, editorTheme(fns) as never, { paddingX: 1 })
-  tui.addChild(editor)
-  tui.setFocus(editor)
-
-  // ⑤ 模式提示行
   const hint = new Text(
     fns.yellow('▶▶ ') + fns.dim('tools auto (shift+tab to cycle) · esc interrupt · /help commands'),
   )
-  tui.addChild(hint)
+
+  // ⑤ 布局根：消息区伸展占满，底部固定
+  if (isViewportTUI(tui)) {
+    tui.setLayoutRoot(
+      new VStack([
+        {
+          component: new ScrollView(transcript, { follow: 'end', primary: true }),
+          basis: 0,
+          grow: 1,
+          minSize: 1,
+        },
+        {
+          component: new VStack([statusText, statusCommands, effortLine, editor, hint]),
+          basis: 'auto',
+          shrink: 0,
+        },
+      ]),
+    )
+  } else {
+    // 非 viewport 环境兜底：退化为追加式（与旧版行为一致）
+    tui.addChild(transcript)
+    tui.addChild(statusText)
+    tui.addChild(statusCommands)
+    tui.addChild(effortLine)
+    tui.addChild(editor)
+    tui.addChild(hint)
+  }
 
   // ⑥ 事件映射与提交
   let busy = false
@@ -86,7 +119,7 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
       return
     }
     if (input === '/help') {
-      tui.addChild(
+      transcript.addChild(
         new Text(
           fns.dim('enter send · shift+enter newline · esc clear/interrupt · ctrl+c cancel/exit · ctrl+d exit · ctrl+o expand tools · /exit quit'),
         ),
@@ -95,7 +128,7 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
     }
     busy = true
     turnCount++
-    const turn = new TurnRenderer(tui, fns)
+    const turn = new TurnRenderer(tui, transcript, fns)
     current = turn
     turn.echoUser(input)
     const controller = new AbortController()
@@ -107,21 +140,20 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
           else if (event.type === 'tool-call') turn.onToolCall(event.toolCall.name, event.toolCall.arguments)
           else if (event.type === 'tool-result') turn.onToolResult(event.toolCallId, event.name, event.isError, event.content)
           else if (event.type === 'turn-end') {
-            turn.end(event.reason, event.reason === 'error')
+            turn.end(event.reason)
             break
           }
         }
       } catch (error) {
-        turn.end('error', true)
-        tui.addChild(new Text(fns.red('● ✖ ') + fns.dim(error instanceof Error ? error.message : String(error))))
+        turn.end('error')
+        transcript.addChild(new Text(fns.red('● ✖ ') + fns.dim(error instanceof Error ? error.message : String(error))))
       } finally {
         totalTools += turn.tools
         busy = false
         current = null
         activeController = null
-        status.setText(`${fns.green('●')} full  $--  ${turnCount} turn${turnCount === 1 ? '' : 's'} · ${totalTools} tools`)
+        statusText.setText(`${fns.green('●')} full  $--  ${turnCount} turn${turnCount === 1 ? '' : 's'} · ${totalTools} tools`)
         editor.setText('')
-        editor.invalidate?.()
       }
     })()
   }

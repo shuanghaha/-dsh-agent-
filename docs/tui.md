@@ -77,10 +77,11 @@
   ▓ crawl_seed {"seed":["requests"],"depth":1} …(ctrl+o)    ← 工具折叠条（保留 v2 设计）
   ● requests 树共 5 个节点，双源核验 100%……                   ← 助手回复（● 橙点，Markdown 流式）
 
-  （底部，固定视口下沿）
-  ● full  3 turns · 53 steps · 221 tok/s · 2.3M tok · 缓存 98% · 12s   ← 状态行：左统计 · 右命令词
-  ────────────────────────────────────────────────           ← 输入分隔线（细，弱灰）
-  >                                                          ← 输入行（Editor，无框）
+  （底部对话框区块，固定视口下沿）
+  ● full  3 turns · 53 steps · 221 tok/s · 2.3M tok · 缓存 98% · 12s   ← 统计行（对话框上沿）
+  ╭──────────────────────────────────────────────╮
+  │ > 再看看 crawl 域的测试覆盖率_                          │   ← 输入框（圆角容器）
+  ╰──────────────────────────────────────────────╯
   ▶▶ tools auto · esc interrupt · ctrl+o expand tools        ← 模式提示行（黄）
 ```
 
@@ -127,22 +128,22 @@ H: [10001,10001,11111,10001,10001]
 | **工具展开** | Ctrl+O 展开最近折叠条：完整参数 + 结果正文（从 session 事件取） |
 | **turn 统计** | 不再单独打印状态条（并入 5.4 底部状态行） |
 
-### 5.4 底部状态行（常驻，pi-tui Container 固定）
+### 5.4 底部对话框区块（统计行 + 圆角输入框 + 模式行）
 
 ```
 ● full  3 turns · 53 steps · 221 tok/s · 2.3M tok · 缓存 98% · 12s    tools sessions replay [/help]
 ```
 
 - 左：`●`（绿=空闲/橙=工作中）+ **实时统计**：轮数 · 步数 · tok/s（输出 token ÷ 累计秒）· 累计 token · 缓存命中%（cache_hit ÷ prompt_tokens）· 本轮耗时
+- **位置语义：统计行是对话框区块的上沿**，紧贴输入框——缓存命中/token 显示在对话框处（用户裁决）
 - 数据来源：**core/llm 契约扩展**（v3.1）——`StreamEvent` 新增 `usage` 事件；`llm-deepseek` 请求加 `stream_options: { include_usage: true }`，解析流末尾 usage 块；`agent-loop` 聚合透出
 - 右：**命令词** `tools` `sessions` `replay` `[/help]`——v1 仅 `[/help]` 可用（列出快捷键），其余显示"v2"
 - 费用显示留 v2（需单价表配置）
-- 右：**命令词** `tools` `sessions` `replay` `[/help]`——v1 仅 `[/help]` 可用（列出快捷键），其余显示"v2"
 - 下行右对齐：`● high · /effort`（thinking 级别，v1 静态显示 `medium`）
 
-### 5.5 输入行
+### 5.5 输入框（圆角容器）
 
-- **一条细横线**（弱灰，全宽）之下：`Editor` 组件，`> ` 前缀，无框
+- `Editor` 组件置于**细圆角边框容器**内（边色 `#3a3a38` 柔和；`EditorTheme.borderColor` 已就绪）——有容器感但不过度装饰
 - 多行：Shift/Alt+Enter（Editor 原生）；行数无上限，超过视口 1/3 内部滚动
 - placeholder（空态）：`type a message · enter to send`（弱灰）
 - turn 进行中：Editor 禁用置灰，输入缓冲保留
@@ -289,3 +290,4 @@ src/cli/tui/
 | D10 | logo 渲染 | **空格 + ANSI 背景色块**（弃 `█`/`▀▄` 字符方案） | 字符字形在部分终端字体下不满格/有缝，背景色填满 cell 无缝 |
 | D11 | 滚动 | ScrollView 显式滚尾（每次追加后 scrollTo end） | v3.0 出现「输出要手动滚动才可见」 |
 | D12 | usage 透传 | **core/llm 契约扩展**：`StreamEvent.usage` 事件 + deepseek `stream_options.include_usage`；agent-loop 聚合透出 `turn-usage` | 状态行显示 token/缓存命中（用户要求，撤销 D7 的 v1 不做） |
+| D13 | 对话框区块 | **统计行 + 圆角输入框 + 模式行组合为「对话框区块」**：统计行紧贴输入框上沿，输入框恢复圆角容器（边色柔和） | 用户裁决：缓存命中/token 显示在对话框处；输入区需要容器感（一条线太弱） |

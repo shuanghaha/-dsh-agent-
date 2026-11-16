@@ -54,7 +54,7 @@ export interface HeaderOptions {
 
 /** 头部块：像素 logo 与三行信息并排（logo 3 行 ↔ 信息 3 行）。 */
 export function headerLines(options: HeaderOptions, fns: ThemeFns): string[] {
-  const logo = logoLines(fns)
+  const logo = logoLines()
   const info = [
     fns.text('dsh-mini ') + fns.dim(`v${options.version}`),
     fns.dim(`${options.model} · session: ${options.sessionName}`),

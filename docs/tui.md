@@ -1,9 +1,10 @@
 # dsh-mini TUI 对话界面设计
 
-> 版本：2.0（待审核）　日期：2026-11-16
-> 视觉参考：Claude 桌面客户端（排版语言）+ pi coding agent（交互机制）
-> 实现载体：**pi-tui**（`@earendil-works/pi-tui`）
+> 版本：3.0（待审核）　日期：2026-11-16
+> 视觉基准：**Claude Code CLI 实拍界面**（用户截图，v2.1.312）——即 pi-tui 的真实渲染效果
+> 实现载体：**pi-tui**（`@earendil-works/pi-tui`，Claude Code v2 同款渲染层）
 > 状态：**设计稿，审核通过后再实现**
+> 变更：v3 相对 v2 **切换设计基准**（桌面版复刻 → Claude Code CLI 同款），布局大幅简化
 
 ---
 
@@ -11,165 +12,131 @@
 
 ### 1.1 目标
 
-把 dsh-mini 的「一行式 REPL」升级为有完整视觉层级的**终端对话界面**：
+把 dsh-mini 的 REPL 升级为 **Claude Code 风格的终端对话界面**：
 
-- 三区分明的布局：消息流 / 常驻状态栏 / 输入区
-- Claude 的排版语言：右对齐描边框的用户消息、`●` bullet 的助手消息、弱化的时间戳与日期分隔线、品牌橙强调
-- pi 的交互机制：工具输出**默认折叠、按键展开**、常驻 footer 状态栏、无闪烁流式
-- 完整对接现有事件流：`ctx.agents.run()` 的 `AgentEvent` 直接驱动渲染，**core 域零改动**
-- `--session` 历史回放
+- 简洁清爽：少框、多留白、层次靠**字重与语义色**而不是边框
+- 柔和配色：暖黑背景、亮灰正文、克制的黄与橙
+- 圆角与柔和元素：`●` 圆点、胶囊标签、无锐利边框
+- 完整功能：现有全部能力（工具调用、子代理、搜索、会话、折叠查看）在新界面下**原样可用**——TUI 只是壳，core 零改动
 
 ### 1.2 设计原则
 
 | 原则 | 含义 |
-| --- | --- |
-| 对话用 Claude 语言 | 用户消息=右对齐描边框，助手消息=`●` bullet——这是产品的"签名" |
-| 系统活动用 pi 语言 | 工具调用/执行过程=全宽背景条+折叠——信息密度高且可展开 |
-| 终端习惯优先 | 保留原生滚动（scrollback）；Ctrl+C/退出行为与常见 CLI 一致 |
-| 最小自研 | 布局、渲染、输入编辑、Markdown 全部交给 pi-tui；我们只写**事件映射层 + 主题** |
+| --- | ---|
+| **以 Claude Code 实拍为准** | 元素取舍以截图为唯一依据：头部品牌块、极简输入线、底部状态行、模式提示行 |
+| **信息密度靠留白** | 不用重边框包裹消息；区域分隔用细线与空行 |
+| **语义色克制** | 全界面只有 4 种彩色：品牌橙（装饰）、黄（系统提示/模式行）、红（错误）、绿（成功确认）——其余是灰阶 |
+| **最小自研** | pi-tui 承担渲染/输入/Markdown/Loader；自研仅事件映射层与主题 |
 
 ### 1.3 非目标
 
-- 不做鼠标支持（v2 可由 pi-tui 的 MouseRegion 升级）
-- 不做多主题切换（色值集中管理，扩展只改 theme 文件）
-- 不做全屏编辑器之外的花哨组件（图片内联、autocomplete 留给 pi-tui 原生能力，按需开）
-- 不改 `core/*` 任何模块
+- 不做鼠标支持；不做多主题；不右对齐消息（Claude Code 的消息流是全宽左对齐——**放弃 v2 的右对齐框**）
+- 不改 `core/*`；one-shot / stdin 模式保持原样
 
 ---
 
-## 2. 设计参考
+## 2. 设计基准（Claude Code 实拍逐元素提取）
 
-### 2.1 Claude 桌面客户端（排版语言）
+| 截图元素 | 提炼 |
+| --- | ---|
+| **头部品牌块** | 像素图标 + `Claude Code v2.1.312`（白粗）+ `deepseek-v4-flash with high effort · API Usage Billing`（灰）+ `~/deepseekharness_demo01`（灰）——三行，无框 |
+| **系统通知行** | `⚠ Model "…" isn't recognized · context assumed 200k` —— **黄色**，一行，说明性文字接续灰色 |
+| **底部状态行** | 左：`● full  $0.00  0s`（● 绿点 + effort 档位 + 费用 + 耗时）；右：`Review  Audit  Board  Details [-]`（功能词，灰白）+ 下行右对齐 `● high · /effort` |
+| **输入行** | 一条细横线之下，`> ` 提示符 + 输入文本——**无框**，极简 |
+| **模式提示行** | `▶▶ auto mode on (shift+tab to cycle) · ← for agents` —— **黄色**，位于输入行之下 |
+| 整体 | 全宽左对齐、无右对齐元素、无日期线、无重边框；层次全部来自灰阶与两处彩色 |
 
-| 元素 | 提炼 |
-| --- | --- |
-| 用户消息 | 右对齐 + 细描边圆角框（非填充气泡） |
-| 助手消息 | `●` bullet 起始；Thinking 为斜体弱灰的中间状态 |
-| 时间戳 | 右对齐，`h:mm AM/PM`，弱化灰 |
-| 日期分隔 | `~~~~ Mon, Nov 16 ~~~~` 居中弱化 |
-| 强调色 | 品牌橙（logo、发送键）——仅装饰符使用 |
-| 输入区 | 大圆角框 + placeholder 快捷键提示 + 底部模型标签 |
-
-### 2.2 pi coding agent（交互机制，实拍截图见 docs/images 或 pi 仓库）
-
-| 元素 | 提炼 |
-| --- | --- |
-| 工具调用 | **全宽背景条，默认折叠一行**：`read docs docs/extensions.md (ctrl+o to expand)`；ctrl+o 展开全量 |
-| 长输出 | `... (3 earlier lines, ctrl+o to expand)` 折叠 |
-| Footer 状态栏 | 常驻底部：工作目录 · token 统计 · 费用 · 模型 · thinking 级别 |
-| 头部 | 版本 + 快捷键一览 + 资源清单（`[Skills]` `[Extensions]`… 分节） |
-| Spinner | `─ ⋯ Woolgathering... ──` 居中线 + 实心光标块 |
-| 会话树 | `/tree`：树形缩进回放历史，工具折叠为 `[bash: git status]`，可跳回任意节点 |
-
-**采用 3 项：折叠展开、常驻 footer、工具块背景条。** 其余（会话树、资源清单）留 v2。
+**v2 → v3 的取舍变化**：右对齐框、日期分隔线、大圆角输入框**移除**（GUI 语言在终端里过重）；工具折叠条、流式 Loader、状态统计**保留**（两者是 pi/agent 通用机制）。
 
 ---
 
 ## 3. 技术选型
 
-### 3.1 载体：pi-tui
-
-[`@earendil-works/pi-tui`](https://github.com/earendil-works/pi/tree/main/packages/tui)（MIT）——pi coding agent 的终端 UI 框架，专为 AI 聊天 TUI 设计：
-
-| 我们需要的能力 | pi-tui 对应 |
-| --- | --- |
-| 流式正文无闪烁 | 差分渲染 + CSI 2026 同步输出 |
-| Thinking spinner | `Loader` 组件 |
-| 多行输入框（历史/粘贴/编辑） | `Editor` 组件（onSubmit / bracketed paste / 快捷键） |
-| Markdown 正文 | `Markdown` 组件（marked + CJK 友好换行） |
-| CJK 显示宽度 | 内置（get-east-asian-width） |
-| 用户消息框 / 状态条 / 工具条 | `Box` / `Container` / `Text` + 主题 |
-| 按键解析（Ctrl+C / Esc / 组合键） | `matchesKey()` |
-| 终端原生滚动 vs 全屏 | `TuiMainScreen`（选定） / `TuiAltScreen`（备选） |
-
-传递依赖仅 3 个（get-east-asian-width / marked / marked-cjk-friendly），均轻量专一。
-
-### 3.2 前置条件
-
-- **Node ≥ 22.19**：服务器当前 22.14.0，需升级 `.local/bin/node`（同 LTS 小版本，pnpm 锁文件不受影响）
-- 新增依赖：仅 `@earendil-works/pi-tui` 一个（pin 精确版本）——这是 ponytail 的例外，理由：换取差分渲染/粘贴模式/CJK 宽度等数百行高风险基建
-
-### 3.3 渲染模式
-
-选定 **`TuiMainScreen`**：消息写入主缓冲，终端原生滚动保留，Ctrl+C/退出语义自然。`TuiAltScreen`（全屏接管 + 应用托管滚动）记为 v2 可选——若未来要做截图那种"固定输入框 + 内滚动消息区"的全屏布局，pi-tui 侧无需改代码，只换 renderer。
+- 载体：**pi-tui**（`@earendil-works/pi-tui`，MIT）——与 Claude Code v2 同款渲染层
+  - 用到的组件：`Text`、`Markdown`、`Loader`、`Editor`、`Container`、`Box`
+  - 渲染器：`TuiMainScreen`（保留终端 scrollback；`TuiAltScreen` 留 v2）
+  - 内置解决：差分渲染（无闪烁流式）、CJK 宽度、bracketed paste、快捷键解析（`matchesKey`）
+- **前置条件**：Node ≥ 22.19（服务器当前 22.14.0 → 升级 `.local/bin/node`）
+- 新增依赖：仅 pi-tui 一个（pin 精确版本；AGENTS.md 例外记录：TUI 基建换数百行高风险自研）
 
 ---
 
 ## 4. 界面布局（全景）
 
 ```
-（MainScreen：以下内容写入终端主缓冲，原生滚动）
-  ✳ dsh-mini · session: work · deepseek-v4-flash          ← 头部信息行（启动打印一次）
-~~~~ Mon, Nov 16 ~~~~                                      ← 日期分隔线（跨天时）
-                                       2:25 PM             ← 时间戳（右对齐，弱灰）
-                                     ╭─────────────╮
-                                     │ 你好         │            ← 用户消息（右对齐描边框）
-                                     ╰─────────────╯
-  ⠋ Thinking…                                              ← Loader（首个 delta 到达后消失）
-  ● 你好，有什么需要我做的?                                   ← 助手回复（Markdown 流式）
-                                       2:26 PM
-  ▓ crawl_seed {seed:["requests"], depth:1} …(ctrl+o)      ← 工具条（背景条，折叠）
-  ▓ ⚠ web_fetch failed: HTTP 403 …(ctrl+o)                 ← 失败的工具条（红边）
-──────────────────────────────────────────────
-  ● 1 turn · 2 tools · 12s                                 ← 状态条（turn 结束打印）
-╭──────────────────────────────────────────────╮
-│ > type a message · enter to send                       │  ← 输入区（常驻）
-╰──────────────────────────────────────────────╯
-  ~/deepseekharness_demo01 · work · deepseek-v4-flash      ← footer（常驻，见 5.6）
+（TuiMainScreen：写入主缓冲，终端原生滚动）
+
+  ██ dsh-mini v1.0.0                                    ← 品牌块第 1 行（图标 + 名 + 版本，白粗）
+  deepseek-v4-flash · session: work                     ← 第 2 行（灰：模型 · 会话）
+  ~/deepseekharness_demo01                              ← 第 3 行（灰：工作目录）
+
+  ⚠ session replayed: 14 messages loaded                ← 系统通知行（黄，如有回放/警告）
+
+  （消息流，全宽左对齐）
+  > 查 requests 的依赖树 depth 1，告我哪些包 license 冲突     ← 用户消息（> 前缀，白）
+  ▓ crawl_seed {"seed":["requests"],"depth":1} …(ctrl+o)    ← 工具折叠条（保留 v2 设计）
+  ● requests 树共 5 个节点，双源核验 100%……                   ← 助手回复（● 橙点，Markdown 流式）
+
+  （底部，固定视口下沿）
+  ● full  $0.08  12s          tools sessions replay [/help]   ← 状态行：左统计 · 右命令词
+  ────────────────────────────────────────────────           ← 输入分隔线（细，弱灰）
+  >                                                          ← 输入行（Editor，无框）
+  ▶▶ tools auto · esc interrupt · ctrl+o expand tools        ← 模式提示行（黄）
 ```
 
 ---
 
 ## 5. 组件规范
 
-### 5.1 头部信息行
+### 5.1 品牌头部块
 
-- `✳ dsh-mini · session: <name|default> · <model>`，`✳` 品牌橙
-- 启动打印一次；下方紧跟快捷键速览一行（弱灰）：`esc interrupt · ctrl+c cancel/exit · ctrl+o expand tools`
+| 行 | 内容 | 样式 |
+| --- | --- | ---|
+| 1 | `<logo> dsh-mini v<版本>` | logo 用品牌橙字符画（3×3 小块，替代像素螃蟹）；名称白粗；版本弱灰 |
+| 2 | `<model> · session: <name>` | 弱灰；模型名白 |
+| 3 | 工作目录 | 弱灰 |
 
-### 5.2 日期分隔线
+- 启动打印一次；`logo` 是 5 行 ASCII（截图那种像素感的终端版替代），具体字符画实现期定稿
 
-- `~~~~ Mon, Nov 16 ~~~~`，波浪线按终端宽度自适应
-- 启动时一次；回放历史时跨 UTC 日期插一条
+### 5.2 系统通知行
 
-### 5.3 用户消息
+- 触发：会话回放、模型未配置、缓存目录不可写等**一次性系统信息**
+- 样式：`⚠ ` 前缀黄色（`#d4a72c`）+ 说明正文灰；出现在头部块之下、消息流之上
 
-- 右对齐描边框（`╭─╮│╰─╯`），内边距左右 1 格；框宽 `min(内容宽+4, 终端宽-8)`
-- 多行输入按行拆分渲染；时间戳置于框上方右对齐
-- pi-tui 实现：`Container`（右对齐）内嵌 `Box`
+### 5.3 消息流（全宽左对齐）
 
-### 5.4 助手消息
+| 消息 | 渲染 |
+| --- | ---|
+| **用户** | `> ` 前缀（弱灰）+ 正文（主色白）。**无框**——Claude Code 的用户输入即此形态；多行输入逐行以 `>` 起始 |
+| **助手** | `● `（品牌橙圆点）+ `Markdown` 组件流式（pi-tui 差分渲染）；多段合并一个组件 |
+| **Thinking** | `Loader`（`⠋ Thinking…`，斜体弱灰）；首个 delta 到达移除并创建 Markdown 组件 |
+| **工具折叠条** | 保留 v2 设计：`▓ <tool> <参数摘要60字> (ctrl+o to expand)`——但背景改为**弱化灰底**（Claude Code 无绿条，用 `#232320`），执行中右侧 mini Loader；失败态红字红底 `▓ ⚠ …` |
+| **工具展开** | Ctrl+O 展开最近折叠条：完整参数 + 结果正文（从 session 事件取） |
+| **turn 统计** | 不再单独打印状态条（并入 5.4 底部状态行） |
 
-- `● `（品牌橙）起始；正文用 `Markdown` 组件（流式追加，pi-tui 差分渲染保证不闪）
-- Thinking：请求发出后显示 `Loader`（`⠋ Thinking…`）；首个 `text-delta` 到达即移除 Loader、创建 Markdown 组件
-- 一个 turn 的多段 text 合并为一个 Markdown 组件（bullet 唯一）
-- 时间戳：`turn-end` 后右对齐补一行
+### 5.4 底部状态行（常驻，pi-tui Container 固定）
 
-### 5.5 工具活动区（pi 风格，本期新设计）
+```
+● full  $0.08  12s          tools sessions replay [/help]
+```
 
-- **调用**：全宽背景条（BG_TOOL，深灰绿）一行：`▓ <tool_name> <参数摘要60字> (ctrl+o to expand)`
-- **展开**：ctrl+o 在「最近一条折叠的工具条」上切换——展开显示该工具的完整参数与结果（从 session 事件取），再按收起
-- **失败**：背景条换红边 + `⚠ <tool_name> failed: <前80字>`，同样可展开
-- **执行中**：工具条右侧挂 mini Loader（工具跑 30s 时用户知道没卡死）
-- 位置：按事件实际顺序插在当前 turn 的消息流中，归属当前 turn
+- 左：`●`（绿=空闲/橙=工作中）+ effort 档位（`full`）+ 累计费用（v1 显示 `--`，usage 透传后接真值）+ 累计耗时
+- 右：**命令词** `tools` `sessions` `replay` `[/help]`——v1 仅 `[/help]` 可用（列出快捷键），其余显示"v2"
+- 下行右对齐：`● high · /effort`（thinking 级别，v1 静态显示 `medium`）
 
-### 5.6 状态条与 footer
+### 5.5 输入行
 
-- **turn 状态条**（turn-end 后打印一行，随消息滚动）：
-  `● 1 turn · 2 tools · 12s`
-- **footer**（pi-tui 常驻组件，固定视口底部，随终端 resize 自适应）：
-  ```
-  ~/deepseekharness_demo01 · session:work · turn 3 · deepseek-v4-flash
-  ```
-  - 左：工作目录 + 会话名；中：累计 turn/工具计数；右：模型名
-  - token 与费用：DeepSeek 响应含 `usage`，**v1 不透传**（llm 契约改动超范围）→ footer 本期不显示费用，v2 在 `LlmAdapter` 层透传 usage 后加入
-- footer 内容变化（新 turn、切 session）时差分更新
+- **一条细横线**（弱灰，全宽）之下：`Editor` 组件，`> ` 前缀，无框
+- 多行：Shift/Alt+Enter（Editor 原生）；行数无上限，超过视口 1/3 内部滚动
+- placeholder（空态）：`type a message · enter to send`（弱灰）
+- turn 进行中：Editor 禁用置灰，输入缓冲保留
 
-### 5.7 输入区
+### 5.6 模式提示行
 
-- pi-tui `Editor` 组件：多行（1–5 行自适应，超出内部滚动）、placeholder `type a message · enter to send`、↑/↓ 历史（50 条）、bracketed paste 原生支持
-- 下方信息行：左 `+ deepseek-v4-flash`（模型胶囊，只读），右 `⏎ send · esc cancel`（弱灰）
-- turn 进行中：Editor 禁用置灰（输入缓冲保留，turn 结束自动恢复）
+- 位置：输入行之下（最底行），常驻
+- 内容（黄）：`▶▶ ` 前缀 + 模式/提示信息
+- v1 固定文案：`▶▶ esc interrupt · ctrl+o expand tools · /help commands`
+- v2 演进为真实模式循环（shift+tab 切换工具确认策略）
 
 ---
 
@@ -178,106 +145,114 @@
 ### 6.1 生命周期
 
 | 阶段 | 行为 |
-| --- | --- |
-| 启动 | 不清屏（MainScreen 保留 scrollback）；头部信息行 + 快捷键速览；回放历史（如有） |
+| --- | ---|
+| 启动 | 不清屏；打印品牌头部块；有 `--session` 则回放 + 黄色通知行 |
 | 输入 | Editor 聚焦；Enter 发送 |
-| turn 中 | Loader → Markdown 流式 → 工具条 → 状态条；Editor 禁用 |
-| 取消 | Ctrl+C → `agent.controller.abort()` → 打印 `● (cancelled)`；Editor 恢复 |
+| turn 中 | Loader → Markdown 流式 → 工具折叠条（可 Ctrl+O）；状态行 `●` 变橙（工作中） |
+| 取消 | Ctrl+C → abort → `● (cancelled)` 弱灰；Editor 恢复 |
 | 退出 | Ctrl+D 或 `/exit` → `sessions.flush()` → pi-tui `stop()` → 退出 |
 
 ### 6.2 按键表
 
 | 按键 | 输入态 | turn 中 |
-| --- | --- | --- |
+| --- | --- | ---|
 | Enter | 发送 | — |
 | Shift/Alt+Enter | 换行（Editor 原生） | — |
-| ↑/↓ | 输入历史 / 多行内移动 | — |
-| Esc | 清空输入 | abort 当前 turn |
-| Ctrl+C | 清空；1s 内两次→退出 | abort；输入态 1s 内两次→退出 |
-| Ctrl+O | — | 展开/收起最近折叠的工具条 |
+| ↑/↓ | 历史 / 多行移动 | — |
+| Esc | 清空输入 | abort |
+| Ctrl+C | 清空；1s 内两次→退出 | abort |
+| Ctrl+O | — | 展开/收起最近工具条 |
 | Ctrl+D | 退出 | abort 后退出 |
 | Ctrl+U | 清空当前行 | — |
+| `/help` | 列出全部按键与命令 | — |
 
 ### 6.3 流式渲染
 
-- pi-tui 差分渲染承担"只重绘变化行"；我们仅在**事件层**做合并：`text-delta` 入缓冲，16ms 定时器批量 append 到 Markdown 组件（每秒 ≤60 次 requestRender）
-- 不手写软换行——Markdown 组件按终端宽度自行换行（CJK 已处理）
+- pi-tui 差分渲染承担重绘；事件层将 `text-delta` 入缓冲、16ms 批量 append 到 Markdown 组件
+- Thinking Loader 与正文组件的切换由 `tool-call`/首个 delta 事件触发
 
 ### 6.4 会话回放
 
-- `--session name` 有历史：`deriveMessages()` → 逐条静态渲染（用户框 / 助手 bullet / 工具条折叠态 / 日期分隔）
-- 回放完打印 `── replay ends ──` 弱化线，进入输入态
+- `deriveMessages()` → 静态渲染：用户 `> ` 行、助手 `●` 组件、工具折叠条
+- 回放完：黄色通知行 `⚠ session replayed: N messages loaded`（5.2 形态）
 
 ---
 
-## 7. 视觉规范
+## 7. 视觉规范（色值取自 Claude Code 实拍）
 
-### 7.1 配色（Truecolor → 256 → 16 三级降级；集中 `tui/theme.ts`）
+| 用途 | 色值 | 说明 |
+| --- | --- | ---|
+| 背景 | 终端原生（不改） | 用户自己的终端主题 |
+| 主文本 | `#d4d4d4` | 正文/输入 |
+| 白粗（品牌名、强调） | `#f4f4f4` bold | 头部第 1 行、工具名 |
+| 次要灰 | `#8a8a8a` | 模型行、目录、参数摘要 |
+| 弱灰 | `#5a5a5a` | 提示行、分隔线、placeholder |
+| **品牌橙**（`●`、logo、装饰） | `#d97757` | 与桌面版一致的强调色 |
+| **黄**（`⚠` 通知、`▶▶` 模式行） | `#d4a72c` | 系统级信息专用 |
+| 红（错误） | `#e5534b` | 工具失败、turn 失败 |
+| 绿（状态点空闲） | `#28c840` | 状态行 `●` |
+| 橙（状态点工作中） | `#d97757` | turn 进行中 |
+| 分隔线 | `#2a2a28` | 输入线上方细线 |
+| 工具条底 | `#232320` | 折叠条背景（弱化，不用 v2 的绿） |
+| 工具条失败底 | `#2a1f1f` | 红字红底 |
 
-| 用途 | Truecolor | 256 | 说明 |
-| --- | --- | --- | --- |
-| 主文本 | `#d4d4d4` | 250 | 正文 |
-| 次要（时间戳、参数摘要） | `#8a8a8a` | 244 | |
-| 弱化（分隔线、placeholder、快捷键速览） | `#5a5a5a` | 240 | |
-| 品牌橙（`✳` `●`、装饰符） | `#d97757` | 173 | 不用于正文 |
-| 用户框边 | `#4a4a4a` | 238 | |
-| 错误（`⚠` `✖`） | `#e5534b` | 203 | |
-| 工具条背景（BG_TOOL） | `#1f2a24`（深灰绿） | 236 | pi 同款语义：系统活动区块 |
-| 工具条错误背景 | `#2a1f1f`（深红灰） | 237 | 红边 + 红字 |
-| footer | FG_DIM | 240 | |
-
-### 7.2 排版
-
-| 规则 | 值 |
-| --- | ---|
-| 助手消息缩进 | 2 空格（续行对齐 bullet 后） |
-| turn 间距 | 空一行 |
-| 工具条 | 全宽背景条，上下不 padding，行首 `▓` |
-| 宽字符 | pi-tui 内置处理（无需自研） |
+降级：Truecolor → 256 → 16 自动；色值集中 `tui/theme.ts`。
 
 ---
 
 ## 8. 实现计划
 
-### 8.1 文件结构（一目录一模块）
+### 8.1 文件结构
 
 ```
 src/cli/tui/
-  index.ts     TUI 主循环：装配 pi-tui、事件映射、按键处理
-  theme.ts     色值常量与降级逻辑
-  mapping.ts   AgentEvent → pi-tui 组件的映射（Loader/Markdown/工具条状态机）
-  replay.ts    deriveMessages → 静态组件序列
+  index.ts     TUI 主循环（pi-tui 装配、AgentEvent→组件映射、按键）
+  theme.ts     色值常量与降级
+  mapping.ts   事件→组件映射（Loader/Markdown/工具条状态机/状态行）
+  replay.ts    deriveMessages → 静态组件
+  brand.ts     品牌头部块（logo 字符画 + 三行信息）
 ```
 
-预计自研 ~150 行（事件映射 + 主题）；其余由 pi-tui 承担。
+### 8.2 前置与改动
 
-### 8.2 对现有代码的改动
-
-| 文件 | 改动 |
-| --- | --- |
-| `cli/bin.ts` | REPL 分发到 `tui/index.ts`；one-shot / stdin 不变 |
-| `.local/bin/node` | 22.14.0 → 22.19+（下载官方二进制替换） |
-| `package.json` | 新增依赖 `@earendil-works/pi-tui`（pin 精确版本） |
-| `AGENTS.md` | 依赖例外记录一条（TUI 基建理由） |
+| 项 | 说明 |
+| --- | ---|
+| Node 22.14 → 22.19+ | 替换 `.local/bin/node`（官方二进制）；pnpm 锁文件不变 |
+| `package.json` | + `@earendil-works/pi-tui`（pin 版本） |
+| `cli/bin.ts` | REPL 分发到 TUI；one-shot/stdin 不变 |
+| `AGENTS.md` | 依赖例外记录（TUI 基建理由） |
 
 ### 8.3 里程碑
 
 | 里程碑 | 内容 | 验收 |
 | --- | --- | ---|
-| T0 | Node 升级 + pi-tui 安装 + 最小骨架（头部行 + Editor 回显） | 启动即见输入区，Enter 回显 |
-| T1 | 事件映射：Loader → Markdown 流式 → 状态条 | 真跑一次 turn 全程无闪烁 |
-| T2 | 工具条折叠/展开 + 失败态 + mini Loader | crawl_seed 演示：折叠行可 ctrl+o 展开 |
-| T3 | 回放 + footer + 按键表全量 | `--session` 回放 + Ctrl+C 中断 + 历史上下键 |
+| T0 | Node 升级 + 装 pi-tui + 品牌头部块 + Editor 回显 | 启动见三行头部 + 底部状态行 + 输入线 |
+| T1 | 事件映射：Loader → Markdown 流式；工具折叠条 | 真跑一次 turn：流式无闪烁、折叠条可 Ctrl+O |
+| T2 | 底部状态行（● 颜色态/计数/命令词）+ 模式提示行 + 通知行 | 状态行随 turn 更新；通知行触发正确 |
+| T3 | 回放 + Ctrl+C 中断 + `/help` + 全按键矩阵 | `--session` 回放完整；中断恢复正常 |
+
+### 8.4 功能保持清单（"原有功能不变"的核对表）
+
+| 功能 | 在 TUI 中的形态 |
+| --- | ---|
+| 全部工具（crawl_seed / read / write / web_* / task…） | 经 `ctx.agents.run()` 原样工作，界面只换壳 |
+| 子代理（task） | 子代理在各自 session 渲染（本轮不嵌套 TUI，摘要回主界面） |
+| 工具折叠查看 | Ctrl+O（新增交互，取代翻 jsonl） |
+| 会话续聊 | `--session` + 回放 |
+| 取消 | Ctrl+C（接 controller.abort） |
+| one-shot / stdin / `--json` | 保持原 CLI 形态不变 |
 
 ---
 
-## 9. 设计决策记录
+## 9. 设计决策记录（v3）
 
 | # | 议题 | 决策 | 理由 |
 | --- | --- | --- | ---|
-| D1 | 启动清屏？ | **不清屏** | MainScreen 保留 scrollback，接续终端历史更自然 |
-| D2 | 工具全量输出 | **默认折叠一行，Ctrl+O 展开**（取代 --verbose） | pi 验证过的方案；jsonl 仍是完整数据源 |
-| D3 | 费用/token 显示 | **footer 本期不含费用**，仅 turn/工具计数；费用需 llm 契约透传 usage，留 v2 | 避免 v1 动 `core/llm` 契约 |
-| D4 | 运行时切模型 | **本期只读显示**，`/model` 留 v2 | 模型切换涉及会话内 provider 热替换 |
-| D5 | 渲染模式 | **TuiMainScreen**（行式） | 保留终端滚动与 Ctrl+C 语义；AltScreen 留 v2 |
-| D6 | 实现载体 | **pi-tui（官方线 @earendil-works）** | 差分渲染/CJK/粘贴/Editor/Markdown 内置，自研缩至事件映射层 |
+| D1 | 设计基准 | **Claude Code CLI 实拍**（弃桌面版复刻） | 用户裁决："这种设计确实更好看"——简洁 > 装饰 |
+| D2 | 用户消息样式 | `> ` 前缀全宽左对齐，**无框**（弃 v2 右对齐框） | 与基准一致；终端里框是 GUI 语言 |
+| D3 | 日期分隔线 | **移除** | 基准中不存在；时间信息由消息时间戳承担（v2 的时间戳也一并移除，消息流更干净） |
+| D4 | 输入区 | 细横线 + `> `，**无大框**（弃 v2 圆角框） | 同 D1 |
+| D5 | 工具折叠条 | **保留**，底色改弱化灰 | 折叠/展开是 pi 验证的最佳机制，底色随基准调性 |
+| D6 | 载体 | pi-tui（TuiMainScreen） | Claude Code v2 同款；效果已被用户亲眼确认 |
+| D7 | 费用显示 | 状态行显示 `$--` 占位，usage 透传留 v2 | 不动 llm 契约 |
+| D8 | 模式提示行 | v1 静态快捷键提示（黄），v2 做真实模式循环 | 占位基准中的位置，先诚实显示现有能力 |

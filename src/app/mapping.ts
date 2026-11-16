@@ -1,0 +1,193 @@
+/**
+ * AgentEvent → pi-tui 组件的映射：Thinking Loader → Markdown 流式 → 工具折叠条。
+ *
+ * @module dsh-mini/app
+ */
+
+import { Loader, Markdown, Text, styleText, parseColor, getTerminalColorMode } from '@earendil-works/pi-tui'
+import type { TUI } from '@earendil-works/pi-tui'
+import type { ThemeFns } from './theme.ts'
+import { COLORS, toolRow } from './theme.ts'
+
+const SUMMARY_MAX = 60
+const FLUSH_MS = 16
+
+export function summarizeJson(json: string, max = SUMMARY_MAX): string {
+  return json.length > max ? json.slice(0, max) + '…' : json
+}
+
+/** Markdown 元素主题（v1：结构保真 + 基础样式）。 */
+export function markdownTheme(fns: ThemeFns): Record<string, (s: string) => string> {
+  const mode = getTerminalColorMode()
+  const bold = (s: string) => styleText(s, { bold: true }, mode)
+  const italic = (s: string) => styleText(s, { italic: true }, mode)
+  const id = (s: string) => s
+  return {
+    heading: bold,
+    link: fns.blue,
+    linkUrl: fns.dim,
+    code: fns.text,
+    codeBlock: fns.text,
+    codeBlockBorder: id,
+    quote: fns.dim,
+    quoteBorder: id,
+    hr: fns.faint,
+    listBullet: fns.dim,
+    bold,
+    italic,
+    strikethrough: id,
+    underline: id,
+  }
+}
+
+interface ToolEntry {
+  name: string
+  row: Text
+  detail: string
+  failed: boolean
+}
+
+/**
+ * 一个 turn 的渲染状态机：Loader → Markdown（多段）→ 工具条 → 结束。
+ *
+ * 工具调用会"关闭"当前 Markdown 段（新文本开启新段），保证工具条在消息流中的顺序正确。
+ */
+export class TurnRenderer {
+  steps = 0
+  tools = 0
+  private startedAt = Date.now()
+  private loader: Loader | null = null
+  private md: Markdown | null = null
+  private buffer = ''
+  private firstSection = true
+  private timer: ReturnType<typeof setTimeout> | null = null
+  private toolEntries: ToolEntry[] = []
+  private expandedDetail: { entry: ToolEntry; component: Text } | null = null
+  private statusLine: Text | null = null
+
+  constructor(
+    private readonly tui: TUI,
+    private readonly fns: ThemeFns,
+    loaderMessage = 'Thinking…',
+  ) {
+    this.loader = new Loader(tui, fns.orange, fns.dim, loaderMessage, {
+      frames: ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'],
+      intervalMs: 80,
+    })
+    this.tui.addChild(this.loader)
+    this.loader.start()
+  }
+
+  /** 用户回显（发送即打印 `> …`）。 */
+  echoUser(text: string): void {
+    this.tui.addChild(new Text(this.fns.faint('> ') + this.fns.text(text)))
+  }
+
+  onDelta(text: string): void {
+    this.buffer += text
+    if (this.loader) {
+      this.tui.removeChild(this.loader)
+      this.loader.stop()
+      this.loader = null
+    }
+    if (!this.md) {
+      const prefix = this.firstSection ? this.fns.orange('● ') : ''
+      this.md = new Markdown(prefix + this.buffer, 0, 0, markdownTheme(this.fns) as never)
+      this.tui.addChild(this.md)
+      this.firstSection = false
+    }
+    if (!this.timer) {
+      this.timer = setTimeout(() => {
+        this.timer = null
+        this.md?.setText(this.prefix() + this.buffer)
+      }, FLUSH_MS)
+    }
+  }
+
+  private prefix(): string {
+    return this.firstSection ? this.fns.orange('● ') : ''
+  }
+
+  private flushPending(): void {
+    if (this.timer) {
+      clearTimeout(this.timer)
+      this.timer = null
+    }
+    if (this.md) this.md.setText(this.prefix() + this.buffer)
+  }
+
+  private closeSection(): void {
+    this.flushPending()
+    this.md = null
+    this.buffer = ''
+  }
+
+  onToolCall(name: string, argsJson: string): void {
+    this.closeSection()
+    this.tools++
+    const row = new Text(toolRow(`▓ ${name} ${summarizeJson(argsJson)} (ctrl+o to expand)`, false))
+    this.tui.addChild(row)
+    this.toolEntries.push({ name, row, detail: '', failed: false })
+  }
+
+  onToolResult(toolCallId: string, name: string, isError: boolean, content: string): void {
+    void toolCallId
+    const entry = [...this.toolEntries].reverse().find((item) => item.name === name)
+    if (entry) {
+      entry.detail = content
+      entry.failed = isError
+      if (isError) {
+        entry.row.setText(
+          toolRow(`▓ ⚠ ${name} failed: ${content.split('\n')[0]!.slice(0, 80)} (ctrl+o)`, true),
+        )
+      }
+    }
+  }
+
+  /** Ctrl+O：展开/收起最近一条折叠工具条。 */
+  toggleExpand(): void {
+    if (this.expandedDetail) {
+      this.tui.removeChild(this.expandedDetail.component)
+      if (this.statusLine) {
+        // 重排：把状态行放回末尾
+        this.tui.removeChild(this.statusLine)
+        this.tui.addChild(this.statusLine)
+      }
+      this.expandedDetail = null
+      return
+    }
+    const entry = [...this.toolEntries].reverse().find((item) => item.detail)
+    if (!entry) return
+    const component = new Text(
+      styleText(entry.detail, { fg: parseColor(COLORS.dim), bg: parseColor('#141413') }, getTerminalColorMode()),
+    )
+    if (this.statusLine) this.tui.removeChild(this.statusLine)
+    this.tui.addChild(component)
+    if (this.statusLine) this.tui.addChild(this.statusLine)
+    this.expandedDetail = { entry, component }
+  }
+
+  /** turn 结束：刷新缓冲、清 Loader、打印统计行。 */
+  end(reason: string, failed: boolean): void {
+    if (this.loader) {
+      this.tui.removeChild(this.loader)
+      this.loader.stop()
+      this.loader = null
+    }
+    this.closeSection()
+    const seconds = ((Date.now() - this.startedAt) / 1000).toFixed(1)
+    if (reason === 'aborted') {
+      this.tui.addChild(new Text(this.fns.dim('● (cancelled)')))
+      return
+    }
+    if (reason === 'error') {
+      this.tui.addChild(new Text(this.fns.red('● ✖ turn failed')))
+      return
+    }
+    this.statusLine = new Text(
+      this.fns.orange('● ') + this.fns.dim(`1 turn · ${this.tools} tools · ${seconds}s`),
+    )
+    this.tui.addChild(this.statusLine)
+    void failed
+  }
+}

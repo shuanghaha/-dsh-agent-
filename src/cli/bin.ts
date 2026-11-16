@@ -14,7 +14,6 @@ import Loader, { type EntryOptions } from '@cordisjs/plugin-loader'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
-import { createInterface } from 'node:readline/promises'
 import { inspect } from 'node:util'
 import { parse } from 'yaml'
 import type { AgentHandle } from '../core/agent/index.ts'
@@ -272,35 +271,15 @@ async function main(): Promise<number> {
     return 1
   }
 
-  const rl = createInterface({ input: process.stdin, output: process.stdout })
-  let active: AgentHandle | undefined
-  rl.on('SIGINT', () => {
-    if (active) active.cancel()
-    else rl.close()
+  const { startTui } = await import("../app/index.ts")
+  const code = await startTui(ctx, {
+    agent,
+    sessionName: args.session ?? "default",
+    cwd: process.cwd(),
+    version: packageJson.version ?? "dev",
   })
-
-  try {
-    for (;;) {
-      let line: string
-      try {
-        line = await rl.question('dsh> ')
-      } catch {
-        break
-      }
-      const input = line.trim()
-      if (!input) continue
-      if (input === 'exit' || input === 'quit' || input === '/exit' || input === '/quit') break
-      active = agent
-      try {
-        await runTurn(ctx, agent, input)
-      } finally {
-        active = undefined
-      }
-    }
-  } finally {
-    rl.close()
-    await ctx.sessions.flush()
-  }
+  await ctx.sessions.flush()
+  return code
   return 0
 }
 

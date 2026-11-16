@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { LOGO_BITMAP, bitmapToHalfBlocks, LOGO_COLS, LOGO_ROWS } from '../src/app/brand.ts'
+import { summarizeJson } from '../src/app/mapping.ts'
+
+test('DSH 位图尺寸与形状', () => {
+  assert.equal(LOGO_BITMAP.length, LOGO_ROWS)
+  for (const row of LOGO_BITMAP) {
+    assert.equal(row.length, LOGO_COLS)
+    assert.match(row, /^[01]+$/)
+  }
+  // D 的第 1 列在第 2-4 行有竖笔
+  assert.equal(LOGO_BITMAP[1]![0], '1')
+  assert.equal(LOGO_BITMAP[2]![0], '1')
+  // S 的第 1 行是 01111（顶部圆角）
+  const s = LOGO_BITMAP.map((row) => row.slice(7, 12))
+  assert.equal(s[0], '01111')
+  assert.equal(s[2], '01111')
+})
+
+test('半块渲染：5 行像素 → 3 行字符，字符集受限', () => {
+  const lines = bitmapToHalfBlocks(LOGO_BITMAP, (s) => s)
+  assert.equal(lines.length, 3)
+  for (const line of lines) {
+    assert.equal(line.length, LOGO_COLS)
+    for (const ch of line) assert.ok(['█', '▀', '▄', ' '].includes(ch), `unexpected char ${ch}`)
+  }
+  // 第 1 行 = 像素行 0+1：D 的 2-4 列两行都亮 → █
+  assert.match(lines[0]!, /█/)
+})
+
+test('summarizeJson 截断超长参数', () => {
+  assert.equal(summarizeJson('{"a":1}'), '{"a":1}')
+  const long = 'x'.repeat(80)
+  const cut = summarizeJson(long)
+  assert.equal(cut.length, 61)
+  assert.ok(cut.endsWith('…'))
+})

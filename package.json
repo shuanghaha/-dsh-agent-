@@ -10,7 +10,7 @@
     "node": ">=22.14.0"
   },
   "bin": {
-    "dsh-mini": "./lib/cli/bin.js"
+    "dsh": "bin/dsh.js"
   },
   "exports": {
     "./session": {

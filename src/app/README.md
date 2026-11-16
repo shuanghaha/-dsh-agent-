@@ -89,9 +89,14 @@ flowchart TD
 ### 启动
 
 ```bash
-node --dns-result-order=ipv4first --import tsx/esm src/cli/bin.ts          # 交互模式（自动进入 TUI）
-node --import tsx/esm src/cli/bin.ts --session work                        # 续聊（回放历史）
-node --import tsx/esm src/cli/bin.ts -p "查 requests 依赖树"               # one-shot（不经 TUI）
+pnpm link --global                    # 首次：把 bin/dsh.js 链接为全局 dsh 命令（之后任意目录可用）
+dsh                                   # TUI 交互对话
+dsh --session work                    # 续聊（回放历史）
+dsh doctor                            # 交互式环境诊断（keys/网络/目录/插件域 + 修复指引）
+dsh -p "查 requests 依赖树"           # one-shot（不经 TUI）
+
+# 未做全局链接时的等价形式：
+node --import tsx/esm src/cli/bin.ts --session work
 ```
 
 ### 按键

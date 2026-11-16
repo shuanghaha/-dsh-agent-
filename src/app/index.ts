@@ -50,8 +50,10 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
   const model = options.model ?? 'deepseek-v4-flash'
   const version = options.version ?? 'dev'
 
-  // ① transcript：消息流容器（ScrollView 托管滚动，自动跟随末尾）
+  // ① transcript：消息流容器（ScrollView 托管滚动；追加后显式滚尾）
   const transcript = new Container()
+  const scrollView = new ScrollView(transcript, { follow: 'end', primary: true })
+  const scrollToEnd = () => scrollView.scrollToEnd()
 
   // ② 品牌头部块 + 快捷键速览（进 transcript，随消息滚动）
   for (const line of headerLines({ version, model, sessionName, cwd: options.cwd }, fns)) {
@@ -63,6 +65,7 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
   const existing = ctx.sessions.get(sessionName)
   if (existing && existing.events.length) {
     replaySession(ctx, transcript, existing, fns)
+    scrollToEnd()
   }
 
   // ④ 底部固定区：状态行 → 输入行 → 模式提示行
@@ -81,7 +84,7 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
     tui.setLayoutRoot(
       new VStack([
         {
-          component: new ScrollView(transcript, { follow: 'end', primary: true }),
+          component: scrollView,
           basis: 0,
           grow: 1,
           minSize: 1,
@@ -128,7 +131,7 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
     }
     busy = true
     turnCount++
-    const turn = new TurnRenderer(tui, transcript, fns)
+    const turn = new TurnRenderer(tui, transcript, scrollToEnd, fns)
     current = turn
     turn.echoUser(input)
     const controller = new AbortController()

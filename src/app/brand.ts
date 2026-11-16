@@ -41,23 +41,8 @@ export function bitmapToBlocks(bitmap: readonly string[], colorFn: (s: string) =
  * 背景色填满整个字符格，相邻像素紧贴——无 `█` 字符的字形缝隙。
  */
 export function logoLines(): string[] {
-  const bg = getTerminalColorMode() === 'truecolor' ? '48;2;127;184;255' : '48;5;111'
-  return LOGO_BITMAP.map((row) => {
-    let out = ''
-    let i = 0
-    while (i < row.length) {
-      if (row[i] === '1') {
-        let j = i
-        while (row[j] === '1') j++
-        out += `\x1b[${bg}m${' '.repeat(j - i)}\x1b[0m`
-        i = j
-      } else {
-        out += ' '
-        i++
-      }
-    }
-    return out
-  })
+  const fg = getTerminalColorMode() === 'truecolor' ? '38;2;127;184;255' : '38;5;111'
+  return LOGO_BITMAP.map((row) => `\x1b[${fg}m${row.replace(/1/g, '█').replace(/0/g, ' ')}\x1b[39m`)
 }
 
 export interface HeaderOptions {
@@ -69,7 +54,7 @@ export interface HeaderOptions {
 
 /** 头部块：像素 logo 与三行信息并排（logo 3 行 ↔ 信息 3 行）。 */
 export function headerLines(options: HeaderOptions, fns: ThemeFns): string[] {
-  const logo = logoLines()
+  const logo = logoLines(fns)
   const info = [
     fns.text('dsh-mini ') + fns.dim(`v${options.version}`),
     fns.dim(`${options.model} · session: ${options.sessionName}`),

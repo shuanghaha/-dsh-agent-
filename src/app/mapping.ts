@@ -86,6 +86,7 @@ export class TurnRenderer {
   echoUser(text: string): void {
     this.transcript.addChild(new Text(this.fns.faint('> ') + this.fns.text(text)))
     this.scrollToEnd()
+    this.tui.requestRender()
   }
 
   onDelta(text: string): void {
@@ -99,6 +100,7 @@ export class TurnRenderer {
       const prefix = this.firstSection ? this.fns.orange('● ') : ''
       this.md = new Markdown(prefix + this.buffer, 0, 0, markdownTheme(this.fns) as never)
       this.transcript.addChild(this.md)
+      this.tui.requestRender()
       this.firstSection = false
     }
     if (!this.timer) {
@@ -132,6 +134,7 @@ export class TurnRenderer {
     this.tools++
     const row = new Text(toolRow(`▓ ${name} ${summarizeJson(argsJson)} (ctrl+o to expand)`, false))
     this.transcript.addChild(row)
+    this.tui.requestRender()
     this.toolEntries.push({ name, row, detail: '', failed: false })
   }
 
@@ -171,6 +174,7 @@ export class TurnRenderer {
         // 重排：把状态行放回末尾
         this.tui.removeChild(this.statusLine)
         this.transcript.addChild(this.statusLine)
+    this.tui.requestRender()
       }
       this.expandedDetail = null
       return
@@ -182,6 +186,7 @@ export class TurnRenderer {
     )
     if (this.statusLine) this.tui.removeChild(this.statusLine)
     this.transcript.addChild(component)
+    this.tui.requestRender()
     if (this.statusLine) this.transcript.addChild(this.statusLine)
     this.expandedDetail = { entry, component }
   }

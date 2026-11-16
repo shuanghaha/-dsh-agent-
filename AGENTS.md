@@ -71,3 +71,9 @@
    - 端到端（CLI、整链）→ 起本地 fake server，不使用外部服务。
 3. **例外**：改动跨模块路径、模块契约或插件组合时，交付前必须跑全量 `tests/*.spec.ts` 确认无遗漏。
 4. 必须依赖真网络的验证单独成文件（如 `*.manual.spec.ts`），不进入默认测试集。
+
+## CLI 接口约定
+
+- 全局命令入口：`bin/dsh.js`（package.json `bin` 字段）——spawn `node --import tsx/esm src/cli/bin.ts`，cwd 固定 package root，退出码转发；子进程交互模式即 TUI（src/app）。
+- 子命令：`dsh` = TUI 交互对话；`dsh doctor` = 交互式环境诊断（Node 版本 / API keys / 数据源连通性 / .local 目录 / 插件域装载，失败项给修复指引）；`dsh -p "..."` = one-shot；`--json` = 事件流。
+- keys 只存 `.env`（gitignore 兜底），doctor 输出不得包含 key 值。

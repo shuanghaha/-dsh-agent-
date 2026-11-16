@@ -6,6 +6,7 @@
 
 import { Loader, Markdown, Text, styleText, parseColor, getTerminalColorMode } from '@earendil-works/pi-tui'
 import type { TUI, Container } from '@earendil-works/pi-tui'
+import type { LlmUsage } from '../llm/llm/types.ts'
 import type { ThemeFns } from './theme.ts'
 import { COLORS, toolRow } from './theme.ts'
 
@@ -64,6 +65,7 @@ export class TurnRenderer {
   private toolEntries: ToolEntry[] = []
   private expandedDetail: { entry: ToolEntry; component: Text } | null = null
   private statusLine: Text | null = null
+  usage: LlmUsage | null = null
 
   constructor(
     private readonly tui: TUI,
@@ -97,7 +99,6 @@ export class TurnRenderer {
       const prefix = this.firstSection ? this.fns.orange('● ') : ''
       this.md = new Markdown(prefix + this.buffer, 0, 0, markdownTheme(this.fns) as never)
       this.transcript.addChild(this.md)
-      this.scrollToEnd()
       this.firstSection = false
     }
     if (!this.timer) {
@@ -131,7 +132,6 @@ export class TurnRenderer {
     this.tools++
     const row = new Text(toolRow(`▓ ${name} ${summarizeJson(argsJson)} (ctrl+o to expand)`, false))
     this.transcript.addChild(row)
-    this.scrollToEnd()
     this.toolEntries.push({ name, row, detail: '', failed: false })
   }
 
@@ -149,6 +149,20 @@ export class TurnRenderer {
     }
   }
 
+  onUsage(next: LlmUsage): void {
+    this.usage = this.usage
+      ? {
+          promptTokens: this.usage.promptTokens + next.promptTokens,
+          completionTokens: this.usage.completionTokens + next.completionTokens,
+          cacheHitTokens: (this.usage.cacheHitTokens ?? 0) + (next.cacheHitTokens ?? 0),
+        }
+      : next
+  }
+
+  get elapsedMs(): number {
+    return Date.now() - this.startedAt
+  }
+
   /** Ctrl+O：展开/收起最近一条折叠工具条。 */
   toggleExpand(): void {
     if (this.expandedDetail) {
@@ -157,7 +171,6 @@ export class TurnRenderer {
         // 重排：把状态行放回末尾
         this.tui.removeChild(this.statusLine)
         this.transcript.addChild(this.statusLine)
-    this.scrollToEnd()
       }
       this.expandedDetail = null
       return
@@ -169,7 +182,6 @@ export class TurnRenderer {
     )
     if (this.statusLine) this.tui.removeChild(this.statusLine)
     this.transcript.addChild(component)
-    this.scrollToEnd()
     if (this.statusLine) this.transcript.addChild(this.statusLine)
     this.expandedDetail = { entry, component }
   }

@@ -54,9 +54,18 @@ export type Message = SystemMessage | UserMessage | AssistantMessage | ToolMessa
 
 export type FinishReason = 'stop' | 'tool-calls' | 'length'
 
+/** 一次请求的 token 用量（来自 provider 响应的 usage 块）。 */
+export interface LlmUsage {
+  promptTokens: number
+  completionTokens: number
+  cacheHitTokens?: number
+  cacheMissTokens?: number
+}
+
 export type StreamEvent =
   | { type: 'text-delta'; text: string }
   | { type: 'tool-call'; toolCall: ToolCall }
+  | { type: 'usage'; usage: LlmUsage }
   | { type: 'finish'; reason: FinishReason }
 
 export interface StreamRequest {

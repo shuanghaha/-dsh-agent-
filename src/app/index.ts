@@ -112,6 +112,15 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
   let current: TurnRenderer | null = null
   let turnCount = 0
   let totalTools = 0
+  const totals = { prompt: 0, completion: 0, cacheHit: 0, seconds: 0 }
+  const fmtTok = (n: number): string => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n))
+  const updateStatus = (): void => {
+    const tokPerSec = totals.seconds > 0 ? Math.round(totals.completion / totals.seconds) : 0
+    const totalTok = totals.prompt + totals.completion
+    const cachePct = totals.prompt > 0 ? Math.round((totals.cacheHit / totals.prompt) * 100) : 0
+    const stats = fns.dim(`${tokPerSec} tok/s · ${fmtTok(totalTok)} tok · 缓存 ${cachePct}%`)
+    statusText.setText(`${fns.green('●')} full  ${fns.text(`${turnCount} turns · ${totalTools} tools`)}  ${stats}  ${totals.seconds.toFixed(1)}s`)
+  }
 
   editor.onSubmit = (text: string) => {
     if (busy) return
@@ -151,11 +160,16 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
         turn.end('error')
         transcript.addChild(new Text(fns.red('● ✖ ') + fns.dim(error instanceof Error ? error.message : String(error))))
       } finally {
+        const u = turn.usage
+        totals.prompt += u?.promptTokens ?? 0
+        totals.completion += u?.completionTokens ?? 0
+        totals.cacheHit += u?.cacheHitTokens ?? 0
+        totals.seconds += turn.elapsedMs / 1000
         totalTools += turn.tools
         busy = false
         current = null
         activeController = null
-        statusText.setText(`${fns.green('●')} full  $--  ${turnCount} turn${turnCount === 1 ? '' : 's'} · ${totalTools} tools`)
+        updateStatus()
         editor.setText('')
       }
     })()

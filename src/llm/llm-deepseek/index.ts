@@ -50,6 +50,12 @@ interface WireChunk {
     delta?: { content?: string | null; tool_calls?: WireToolCall[] }
     finish_reason?: string | null
   }[]
+  usage?: {
+    prompt_tokens?: number
+    completion_tokens?: number
+    prompt_cache_hit_tokens?: number
+    prompt_cache_miss_tokens?: number
+  }
 }
 
 function toWire(message: Message): Record<string, unknown> {
@@ -139,6 +145,7 @@ export function createAdapter(config: ResolvedConfig): LlmAdapter {
             messages: request.messages.map(toWire),
             max_tokens: config.maxOutputTokens,
             stream: true,
+            stream_options: { include_usage: true },
             ...(request.tools?.length
               ? {
                   tools: request.tools.map((tool) => ({
@@ -165,6 +172,21 @@ export function createAdapter(config: ResolvedConfig): LlmAdapter {
         let finish: FinishReason = 'stop'
 
         for await (const chunk of readSse(response.body, touch)) {
+          if (chunk.usage) {
+            yield {
+              type: "usage",
+              usage: {
+                promptTokens: chunk.usage.prompt_tokens ?? 0,
+                completionTokens: chunk.usage.completion_tokens ?? 0,
+                ...(typeof chunk.usage.prompt_cache_hit_tokens === "number"
+                  ? { cacheHitTokens: chunk.usage.prompt_cache_hit_tokens }
+                  : {}),
+                ...(typeof chunk.usage.prompt_cache_miss_tokens === "number"
+                  ? { cacheMissTokens: chunk.usage.prompt_cache_miss_tokens }
+                  : {}),
+              },
+            }
+          }
           const choice = chunk.choices?.[0]
           if (!choice) continue
           const text = choice.delta?.content

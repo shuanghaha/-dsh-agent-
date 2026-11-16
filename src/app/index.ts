@@ -6,6 +6,7 @@
  * @module dsh-mini/app
  */
 
+import { appendFileSync } from 'node:fs'
 import {
   ProcessTerminal,
   TuiAltScreen,
@@ -152,6 +153,7 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
           else if (event.type === 'tool-call') turn.onToolCall(event.toolCall.name, event.toolCall.arguments)
           else if (event.type === 'tool-result') turn.onToolResult(event.toolCallId, event.name, event.isError, event.content)
           else if (event.type === 'turn-end') {
+            if (event.usage) turn.onUsage(event.usage)
             turn.end(event.reason)
             break
           }
@@ -178,6 +180,7 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
   // ⑦ 全局按键
   const exitCount = { value: 0 }
   tui.addInputListener((data) => {
+    appendFileSync('/tmp/tui-input.log', JSON.stringify(String(data)) + '\n')
     if (matchesKey(data, 'ctrl+o')) {
       current?.toggleExpand()
       return

@@ -8,7 +8,7 @@
 import type { Context } from 'cordis'
 import z from 'schemastery'
 import type { AgentDriver, AgentEvent, AgentHandle, AgentRunOptions } from '../agent/index.ts'
-import type { Message, StreamRequest, ToolCall } from '../../llm/llm/index.ts'
+import type { LlmUsage, Message, StreamRequest, ToolCall } from '../../llm/llm/index.ts'
 import { EventTypes } from '../session/index.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
@@ -47,6 +47,8 @@ async function* runTurn(
   yield { type: 'turn-start' }
   ctx.sessions.append(agent.session, EventTypes.userMessage, { text: input })
 
+  let usage: LlmUsage | undefined
+
   try {
     for (let step = 0; step < maxSteps; step++) {
       if (controller.signal.aborted) {
@@ -64,6 +66,15 @@ async function* runTurn(
 
       let text = ''
       const toolCalls: ToolCall[] = []
+      const addUsage = (acc: LlmUsage | undefined, next: LlmUsage): LlmUsage =>
+        acc
+          ? {
+              promptTokens: acc.promptTokens + next.promptTokens,
+              completionTokens: acc.completionTokens + next.completionTokens,
+              cacheHitTokens: (acc.cacheHitTokens ?? 0) + (next.cacheHitTokens ?? 0),
+              cacheMissTokens: (acc.cacheMissTokens ?? 0) + (next.cacheMissTokens ?? 0),
+            }
+          : next
       for await (const event of ctx.llm.stream(request)) {
         if (event.type === 'text-delta') {
           text += event.text
@@ -71,6 +82,8 @@ async function* runTurn(
         } else if (event.type === 'tool-call') {
           toolCalls.push(event.toolCall)
           yield { type: 'tool-call', toolCall: event.toolCall }
+        } else if (event.type === 'usage') {
+          usage = addUsage(usage, event.usage)
         }
       }
 
@@ -80,7 +93,7 @@ async function* runTurn(
       })
 
       if (!toolCalls.length) {
-        yield { type: 'turn-end', reason: 'stop' }
+        yield { type: 'turn-end', reason: 'stop', ...(usage ? { usage } : {}) }
         return
       }
 
@@ -103,11 +116,11 @@ async function* runTurn(
         }
       }
     }
-    yield { type: 'turn-end', reason: 'max-steps' }
+    yield { type: 'turn-end', reason: 'max-steps', ...(usage ? { usage } : {}) }
   } catch (error) {
     yield controller.signal.aborted
-      ? { type: 'turn-end', reason: 'aborted' }
-      : { type: 'turn-end', reason: 'error', error: errorMessage(error) }
+      ? { type: 'turn-end', reason: 'aborted', ...(usage ? { usage } : {}) }
+      : { type: 'turn-end', reason: 'error', error: errorMessage(error), ...(usage ? { usage } : {}) }
   } finally {
     options?.signal?.removeEventListener('abort', forwardAbort)
   }

@@ -7,7 +7,7 @@
  * @module dsh-mini/agent
  */
 
-import type { ToolCall } from '../../llm/llm/types.ts'
+import type { LlmUsage, ToolCall } from '../../llm/llm/types.ts'
 import type { Session } from '../session/types.ts'
 
 declare module 'cordis' {
@@ -23,7 +23,7 @@ export type AgentEvent =
   | { type: 'text-delta'; text: string }
   | { type: 'tool-call'; toolCall: ToolCall }
   | { type: 'tool-result'; toolCallId: string; name: string; content: string; isError: boolean }
-  | { type: 'turn-end'; reason: AgentEndReason; error?: string }
+  | { type: 'turn-end'; reason: AgentEndReason; error?: string; usage?: LlmUsage }
 
 export interface AgentRunOptions {
   signal?: AbortSignal

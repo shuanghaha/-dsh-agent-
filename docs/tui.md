@@ -216,7 +216,7 @@ H: [10001,10001,11111,10001,10001]
 ### 8.1 文件结构
 
 ```
-src/cli/tui/
+src/app/
   index.ts     TUI 主循环（pi-tui 装配、AgentEvent→组件映射、按键）
   theme.ts     色值常量与降级
   mapping.ts   事件→组件映射（Loader/Markdown/工具条状态机/状态行）

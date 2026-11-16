@@ -248,6 +248,13 @@ async function main(): Promise<number> {
   const agent = ctx.agents.create(args.session ? { id: args.session } : undefined)
   let prompt = args.prompt.join(' ')
 
+  if (args.prompt[0] === "doctor") {
+    const { runDoctor } = await import("./doctor.ts")
+    const code = await runDoctor(ctx)
+    await ctx.sessions.flush()
+    return code
+  }
+
   if (!prompt && !process.stdin.isTTY) {
     const chunks: Buffer[] = []
     for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk as Uint8Array))

@@ -23,7 +23,11 @@ export type AgentEvent =
   | { type: 'text-delta'; text: string }
   | { type: 'tool-call'; toolCall: ToolCall }
   | { type: 'tool-result'; toolCallId: string; name: string; content: string; isError: boolean }
-  | { type: 'turn-end'; reason: AgentEndReason; error?: string; usage?: LlmUsage }
+  /**
+   * `contextTokens` 是**最近一次**模型请求的 prompt token 数，即当前上下文长度；
+   * 与 `usage.promptTokens`（整轮各步之和，随步数累加）不是一回事。
+   */
+  | { type: 'turn-end'; reason: AgentEndReason; error?: string; usage?: LlmUsage; contextTokens?: number }
 
 export interface AgentRunOptions {
   signal?: AbortSignal

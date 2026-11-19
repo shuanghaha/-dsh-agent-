@@ -64,6 +64,8 @@
 
 - 事件顺序：`turn-start` → (`text-delta` | `tool-call`)… → `tool-result`… → `turn-end`
 - `turn-end.reason` 四值：`stop` / `max-steps` / `aborted` / `error`
+- `turn-end.contextTokens`：**最近一步**请求的 `promptTokens`，即当前上下文长度。
+  它与 `turn-end.usage.promptTokens`（整轮各步累加）不同，TUI 的"上下文"指标取前者
 - 工具失败**不中断** turn：以 `isError` 写回，模型下一步自行调整
 - 取消沿 `AbortSignal` 传到模型请求与工具执行
 - 每个 step 都全量 `sessions.messages()` 投影，长会话时是主要开销

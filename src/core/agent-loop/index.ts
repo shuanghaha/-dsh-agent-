@@ -48,6 +48,12 @@ async function* runTurn(
   ctx.sessions.append(agent.session, EventTypes.userMessage, { text: input })
 
   let usage: LlmUsage | undefined
+  /** 最近一步请求的 prompt token 数 = 当前上下文长度（区别于各步累加的 usage）。 */
+  let contextTokens: number | undefined
+  const tail = () => ({
+    ...(usage ? { usage } : {}),
+    ...(contextTokens !== undefined ? { contextTokens } : {}),
+  })
 
   try {
     for (let step = 0; step < maxSteps; step++) {
@@ -84,6 +90,7 @@ async function* runTurn(
           yield { type: 'tool-call', toolCall: event.toolCall }
         } else if (event.type === 'usage') {
           usage = addUsage(usage, event.usage)
+          contextTokens = event.usage.promptTokens
         }
       }
 
@@ -93,7 +100,7 @@ async function* runTurn(
       })
 
       if (!toolCalls.length) {
-        yield { type: 'turn-end', reason: 'stop', ...(usage ? { usage } : {}) }
+        yield { type: 'turn-end', reason: 'stop', ...tail() }
         return
       }
 
@@ -116,11 +123,11 @@ async function* runTurn(
         }
       }
     }
-    yield { type: 'turn-end', reason: 'max-steps', ...(usage ? { usage } : {}) }
+    yield { type: 'turn-end', reason: 'max-steps', ...tail() }
   } catch (error) {
     yield controller.signal.aborted
-      ? { type: 'turn-end', reason: 'aborted', ...(usage ? { usage } : {}) }
-      : { type: 'turn-end', reason: 'error', error: errorMessage(error), ...(usage ? { usage } : {}) }
+      ? { type: 'turn-end', reason: 'aborted', ...tail() }
+      : { type: 'turn-end', reason: 'error', error: errorMessage(error), ...tail() }
   } finally {
     options?.signal?.removeEventListener('abort', forwardAbort)
   }

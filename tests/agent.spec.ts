@@ -134,3 +134,41 @@ test('cancel 将当前 turn 标记为 aborted', async () => {
 
   assert.deepEqual(events.at(-1), { type: 'turn-end', reason: 'aborted' })
 })
+
+test('turn-end 带 contextTokens：取最后一步的 promptTokens，而非各步之和', async () => {
+  const ctx = await harness()
+  const script: llm.StreamEvent[][] = [
+    [
+      { type: 'usage', usage: { promptTokens: 100, completionTokens: 10 } },
+      { type: 'tool-call', toolCall: { id: 'c1', name: 'echo', arguments: '{"text":"x"}' } },
+      { type: 'finish', reason: 'tool-calls' },
+    ],
+    [
+      { type: 'usage', usage: { promptTokens: 180, completionTokens: 12 } },
+      { type: 'text-delta', text: 'ok' },
+      { type: 'finish', reason: 'stop' },
+    ],
+  ]
+  let step = 0
+  ctx.llm.register({
+    name: 'fake',
+    async *stream() {
+      for (const event of script[step++] ?? []) yield event
+    },
+  })
+  ctx.tools.register({
+    name: 'echo',
+    description: 'echo',
+    parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
+    execute(args) {
+      return { content: String(args.text) }
+    },
+  })
+
+  const handle = ctx.agents.create({ id: 'ctx1' })
+  const events = await collect(ctx.agents.run(handle, 'hi'))
+  const end = events[events.length - 1]
+  if (!end || end.type !== 'turn-end') throw new Error('expected turn-end')
+  assert.equal(end.contextTokens, 180, '上下文取最后一步')
+  assert.equal(end.usage?.promptTokens, 280, 'usage 仍是各步累加')
+})

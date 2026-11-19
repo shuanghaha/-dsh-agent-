@@ -42,6 +42,7 @@ export function markdownTheme(fns: ThemeFns): Record<string, (s: string) => stri
 }
 
 interface ToolEntry {
+  id: string
   name: string
   row: Text
   detail: string
@@ -129,26 +130,28 @@ export class TurnRenderer {
     this.buffer = ''
   }
 
-  onToolCall(name: string, argsJson: string): void {
+  onToolCall(toolCallId: string, name: string, argsJson: string): void {
     this.closeSection()
     this.tools++
     const row = new Text(toolRow(`▓ ${name} ${summarizeJson(argsJson)} (ctrl+o to expand)`, false))
     this.transcript.addChild(row)
     this.tui.requestRender()
-    this.toolEntries.push({ name, row, detail: '', failed: false })
+    this.toolEntries.push({ id: toolCallId, name, row, detail: '', failed: false })
   }
 
+  /**
+   * 按 toolCallId 精确回填：同名工具并发时（`read` × 3）只能靠 id 区分，
+   * 按名字逆序匹配会把结果串到别的折叠条上。name 兜底保留给缺 id 的事件。
+   */
   onToolResult(toolCallId: string, name: string, isError: boolean, content: string): void {
-    void toolCallId
-    const entry = [...this.toolEntries].reverse().find((item) => item.name === name)
-    if (entry) {
-      entry.detail = content
-      entry.failed = isError
-      if (isError) {
-        entry.row.setText(
-          toolRow(`▓ ⚠ ${name} failed: ${content.split('\n')[0]!.slice(0, 80)} (ctrl+o)`, true),
-        )
-      }
+    const entry =
+      this.toolEntries.find((item) => item.id === toolCallId) ??
+      [...this.toolEntries].reverse().find((item) => item.name === name)
+    if (!entry) return
+    entry.detail = content
+    entry.failed = isError
+    if (isError) {
+      entry.row.setText(toolRow(`▓ ⚠ ${name} failed: ${content.split('\n')[0]!.slice(0, 80)} (ctrl+o)`, true))
     }
   }
 
@@ -174,8 +177,8 @@ export class TurnRenderer {
         // 重排：把状态行放回末尾
         this.tui.removeChild(this.statusLine)
         this.transcript.addChild(this.statusLine)
-    this.tui.requestRender()
       }
+      this.tui.requestRender()
       this.expandedDetail = null
       return
     }
@@ -212,5 +215,5 @@ export class TurnRenderer {
       this.fns.orange('● ') + this.fns.dim(`1 turn · ${this.tools} tools · ${seconds}s`),
     )
     this.transcript.addChild(this.statusLine)
-      }
+  }
 }

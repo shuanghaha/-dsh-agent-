@@ -297,7 +297,7 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
         totals.seconds += turn.elapsedMs / 1000
         totalTools += turn.tools
         busy = false
-        current = null
+        // 不置空 current：turn 结束后仍要能用 /expand 回看工具详情（/clear 时才清）
         activeController = null
         updateStatus()
       }

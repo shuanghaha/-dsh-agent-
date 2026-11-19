@@ -9,7 +9,8 @@
 | --- | --- | --- |
 | `index.ts` | 344 | TUI 主循环：配色探测、布局根、空态增删、命令分发、输入提交（含 setFocus）、终端信号、退出 |
 | `editor.ts` | 30 | `BoxedEditor`：把 `Editor` 的直线边框换成圆角对话框 `╭─╮ / ╰─╯` |
-| `mapping.ts` | 246 | AgentEvent → 组件映射：Loader / Markdown 流式 / 工具折叠条 / 详情截断展开 / 错误三段式 |
+| `mapping.ts` | 260 | AgentEvent → 组件映射：Loader / Markdown 流式 / 工具折叠条 / 详情展开 / 错误三段式 |
+| `tool-view.ts` | 138 | 工具结果呈现：参数按工具语义压扁、结果量摘要、搜索结果解析与结构化排版 |
 | `commands.ts` | 160 | 斜杠命令注册表：解析、查找、`/help` 生成、8 条内置命令 |
 | `layout.ts` | 64 | 尺寸断点与行级预算：宽度档位、摘要长度、状态行档位、logo 与提示行的显示条件 |
 | `theme.ts` | 167 | 暗、亮两套色板（含品牌渐变端点）；背景亮度判定；`NO_COLOR`；`paint()`；折叠条与详情块 |
@@ -112,6 +113,7 @@ flowchart LR
 | P6 | 视觉打磨（编辑区去边线 → dock 3 行、工具条 `▌` 锚点、状态行三档灰、空态示例） | ✅ 已实现 |
 | P7 | `NO_COLOR` 支持（自实现，pi-tui 不认） | ✅ 已实现 |
 | P8 | 圆角对话框 + 品牌渐变/闪光 + 指标下移（tok / 缓存 / 上下文） | ✅ 已实现 |
+| P9 | 工具结果按语义呈现（参数压扁 / 条数·耗时 / 搜索结果结构化） | ✅ 已实现 |
 
 ## 使用示例
 
@@ -175,6 +177,8 @@ node --import tsx/esm src/cli/bin.ts --session work
 - **移除组件要对 `transcript` 调 `removeChild`**，不是对 `tui`：Loader 与详情块都挂在 transcript 容器里，
   对 tui 调用是空操作（AltScreen 的根是布局树）
 - **`Text` 默认 `paddingX=1 / paddingY=1`**：整行输出必须传 `0, 0`，否则每条消息多 1 列缩进 + 上下空行
+- **`/expand` 依赖 `current` 渲染器**：turn 结束后不要置空（否则回复一出现就"无可展开"）；只有 `/clear` 才清
+- **详情块用 `transcript.children.splice` 插在工具行下方**，不要 `addChild` 追加——展开内容必须紧贴所展开的那一行
 - **折叠条必须带 `▌` 强调条**：底色块在亮/暗两种终端上都可能低到看不见，竖条是唯一在 16 色与 `NO_COLOR` 下仍成立的锚点
 - **颜色一律经 `ThemeFns`，不要在模块里直拼 ANSI**：pi-tui 不处理 `NO_COLOR`，任何绕过主题层的 `styleText`/`\x1b[38;2` 都会让去色模式失效（logo 就踩过这个坑）
 - 空态在首条消息与 `/clear` 之间增删，由 `index.ts` 的 `showEmpty` / `hideEmpty` 管理；`/clear` 后要重新加回

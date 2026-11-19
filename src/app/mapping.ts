@@ -11,6 +11,7 @@ import { Loader, Markdown, Text, styleText, getTerminalColorMode } from '@earend
 import type { TUI, Container } from '@earendil-works/pi-tui'
 import type { LlmUsage } from '../llm/llm/types.ts'
 import { DETAIL_MAX_LINES, summaryLimit } from './layout.ts'
+import { formatSearchDetail, parseSearchDigest, summarizeToolArgs, summarizeToolResult } from './tool-view.ts'
 import type { ThemeFns } from './theme.ts'
 
 const ERROR_LINE_MAX = 60
@@ -66,6 +67,9 @@ interface ToolEntry {
   id: string
   name: string
   row: Text
+  /** 调用行上的参数摘要（结果回来时还要复用，所以留在 entry 里）。 */
+  args: string
+  startedAt: number
   detail: string
   failed: boolean
 }
@@ -148,11 +152,11 @@ export class TurnRenderer {
   onToolCall(toolCallId: string, name: string, argsJson: string): void {
     this.closeSection()
     this.tools++
-    const summary = summarizeJson(argsJson, summaryLimit(this.columns()))
-    const row = line(this.fns.toolRow(` ${name} ${summary}  (/expand 查看)`, false))
+    const args = summarizeToolArgs(name, argsJson, summaryLimit(this.columns()))
+    const row = line(this.fns.toolRow(` ${name} ${args}  (/expand)`, false))
     this.transcript.addChild(row)
     this.tui.requestRender()
-    this.toolEntries.push({ id: toolCallId, name, row, detail: '', failed: false })
+    this.toolEntries.push({ id: toolCallId, name, args, startedAt: Date.now(), row, detail: '', failed: false })
   }
 
   /**
@@ -169,7 +173,12 @@ export class TurnRenderer {
     if (isError) {
       const first = content.split('\n')[0]!.slice(0, ERROR_LINE_MAX)
       entry.row.setText(this.fns.toolRow(` ⚠ ${name} 失败：${first}  (/expand)`, true))
+      return
     }
+    // 参考 agent-harness 的结果行：给出「条数 · 耗时」，不展开也能判断有没有搜到东西
+    const meta = summarizeToolResult(name, content)
+    const elapsed = Date.now() - entry.startedAt
+    entry.row.setText(this.fns.toolRow(` ${name} ${entry.args} · ${meta} · ${elapsed} ms  (/expand)`, false))
   }
 
   onUsage(next: LlmUsage): void {
@@ -205,13 +214,18 @@ export class TurnRenderer {
     }
     if (!target) return previous !== null
 
-    const all = target.detail.split('\n')
+    // 搜索结果按结构重排（查询 + 每条一行），其余工具仍按原文截断
+    const digest = target.name === 'web_search' ? parseSearchDigest(target.detail) : undefined
+    const all = digest ? formatSearchDetail(digest) : target.detail.split('\n')
     const shown = all.slice(0, DETAIL_MAX_LINES)
     const rest = all.length - shown.length
     const body = rest > 0 ? `${shown.join('\n')}\n… (+${rest} 行)` : shown.join('\n')
 
     const component = line(this.fns.detailBlock(body))
-    this.transcript.addChild(component)
+    // 插在工具行正下方，而不是追加到消息流末尾——展开的内容必须紧贴它所属的那一行
+    const anchor = this.transcript.children.indexOf(target.row)
+    if (anchor >= 0) this.transcript.children.splice(anchor + 1, 0, component)
+    else this.transcript.addChild(component)
     this.tui.requestRender()
     this.expandedDetail = { entry: target, component }
     return true

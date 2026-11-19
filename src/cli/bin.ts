@@ -28,6 +28,7 @@ interface Args {
   patch?: string
   preset?: string
   dumpConfig: boolean
+  json: boolean
   session?: string
   sessionDir?: string
   help: boolean
@@ -41,7 +42,7 @@ const sourceMode = import.meta.url.endsWith('.ts')
 const packageJson = JSON.parse(readFileSync(resolve(packageRoot, 'package.json'), 'utf8')) as PackageJson
 
 function parseArgs(argv: string[]): Args {
-  const args: Args = { help: false, version: false, dumpConfig: false, prompt: [] }
+  const args: Args = { help: false, version: false, dumpConfig: false, json: false, prompt: [] }
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index]!
     if (arg === '--help' || arg === '-h') args.help = true
@@ -62,6 +63,7 @@ function parseArgs(argv: string[]): Args {
       args.preset = value
     } else if (arg.startsWith('--preset=')) args.preset = arg.slice('--preset='.length)
     else if (arg === '--dump-config') args.dumpConfig = true
+    else if (arg === '--json') args.json = true
     else if (arg === '--session') {
       const value = argv[++index]
       if (!value) throw new Error('--session requires an id')
@@ -87,6 +89,7 @@ function usage(): string {
     '                         (standard 复用默认组合；其余从 presets/<name>.yml 找)',
     '  --patch <file>         insert extra composition rows from a YAML patch (叠在预设之上)',
     '  --dump-config          print the resolved composition and exit',
+    '  --json                 emit AgentEvents as NDJSON on stdout (needs a prompt or piped stdin)',
     '  --session <id>         resume or name a session; enables JSONL persistence',
     '  --session-dir <dir>    session directory for --session (default .local/sessions)',
     '  -h, --help             show this help',
@@ -261,21 +264,31 @@ function requireServices(ctx: Context): void {
   }
 }
 
-async function runTurn(ctx: Context, agent: AgentHandle, input: string): Promise<number> {
+async function runTurn(
+  ctx: Context,
+  agent: AgentHandle,
+  input: string,
+  options: { json?: boolean } = {},
+): Promise<number> {
+  const json = options.json === true
   let wroteText = false
   let code = 0
   for await (const event of ctx.agents.run(agent, input)) {
+    // JSON 模式：一个事件一行 NDJSON，stdout 只放事件，人读的副产物全部让位
+    if (json) process.stdout.write(`${JSON.stringify(event)}\n`)
     if (event.type === 'text-delta') {
-      process.stdout.write(event.text)
-      wroteText = true
+      if (!json) {
+        process.stdout.write(event.text)
+        wroteText = true
+      }
     } else if (event.type === 'tool-call') {
-      process.stderr.write(`[tool] ${event.toolCall.name}\n`)
+      if (!json) process.stderr.write(`[tool] ${event.toolCall.name}\n`)
     } else if (event.type === 'tool-result' && event.isError) {
-      process.stderr.write(`[tool error] ${event.content.split('\n')[0]}\n`)
+      if (!json) process.stderr.write(`[tool error] ${event.content.split('\n')[0]}\n`)
     } else if (event.type === 'turn-end') {
-      if (wroteText) process.stdout.write('\n')
+      if (!json && wroteText) process.stdout.write('\n')
       if (event.reason === 'error') {
-        process.stderr.write(`dsh-mini: ${event.error}\n`)
+        if (!json) process.stderr.write(`dsh-mini: ${event.error}\n`)
         code = 1
       } else if (event.reason === 'aborted') {
         code = 130
@@ -347,11 +360,16 @@ async function main(): Promise<number> {
     prompt = Buffer.concat(chunks).toString('utf8')
   }
 
+  if (args.json && !prompt.trim()) {
+    process.stderr.write('dsh-mini: --json needs a prompt (or piped stdin); the TUI cannot emit NDJSON\n')
+    return 1
+  }
+
   if (prompt.trim()) {
     const onSigint = () => agent.cancel()
     process.on('SIGINT', onSigint)
     try {
-      const code = await runTurn(ctx, agent, prompt.trim())
+      const code = await runTurn(ctx, agent, prompt.trim(), { json: args.json })
       await ctx.sessions.flush()
       return code
     } finally {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -183,4 +183,66 @@ test('--preset minimal 只装文件工具，未知预设给出可选列表', asy
       return true
     },
   )
+})
+
+test('--json 输出 NDJSON 事件流：stdout 只有事件，没有给人读的正文', async () => {
+  const server: Server = createServer((request, response) => {
+    request.resume()
+    request.on('end', () => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' })
+      response.end(
+        'data: {"choices":[{"delta":{"content":"hello json"}}]}\n\n' +
+          'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":11,"completion_tokens":2,"prompt_cache_hit_tokens":5}}\n\n' +
+          'data: [DONE]\n\n',
+      )
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+
+  try {
+    const address = server.address()
+    assert.ok(address && typeof address === 'object')
+    const childEnv = {
+      ...process.env,
+      DEEPSEEK_API_KEY: 'test-key',
+      DEEPSEEK_BASE_URL: `http://127.0.0.1:${address.port}`,
+      DEEPSEEK_MODEL: 'fake-model',
+      TAVILY_API_KEY: '',
+    }
+    const { stdout } = await run(
+      process.execPath,
+      ['--import', 'tsx/esm', 'src/cli/bin.ts', '--json', '-p', 'hi'],
+      { cwd: root, env: childEnv, timeout: 20_000 },
+    )
+
+    type JsonEvent = { type: string; text?: string; reason?: string; contextTokens?: number }
+    const events = stdout
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as JsonEvent)
+
+    assert.deepEqual(events.map((event) => event.type), ['turn-start', 'text-delta', 'turn-end'])
+    assert.equal(events[1]!.text, 'hello json')
+    assert.equal(events[2]!.reason, 'stop')
+    assert.equal(events[2]!.contextTokens, 11, '上下文取最后一步 prompt_tokens')
+    assert.ok(!stdout.startsWith('hello json'), '正文不应单独出现在事件之前')
+  } finally {
+    server.close()
+  }
+})
+
+test('--json 没有 prompt 时拒绝启动（TUI 无法输出 NDJSON）', async () => {
+  // 用 spawn 而不是 execFile：后者不关 stdin，CLI 会一直等管道输入直到超时
+  const child = spawn(process.execPath, ['--import', 'tsx/esm', 'src/cli/bin.ts', '--json'], {
+    cwd: root,
+    env: { ...process.env, DEEPSEEK_API_KEY: 'test-key' },
+  })
+  const stderr: Buffer[] = []
+  child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk))
+  child.stdin.end()
+
+  const code = await new Promise<number | null>((resolve) => child.on('close', resolve))
+
+  assert.equal(code, 1, '应当以退出码 1 拒绝')
+  assert.match(Buffer.concat(stderr).toString('utf8'), /--json needs a prompt/)
 })

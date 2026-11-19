@@ -19,7 +19,7 @@ cli/bin.ts（入口）── REPL 模式 ──▶ src/app/index.ts（TUI 壳）
 
 **核心契约**：`core → app` 禁止（AGENTS.md 第 6 条）——agent-loop 只产出 `AgentEvent`，渲染是订阅者的决定。因此 TUI 是纯消费者：core 零改动，业务工具（crawl/task/web…）以事件形态自动进入界面。
 
-### 1.2 模块划分（7 文件，自研 ~1112 行）
+### 1.2 模块划分（8 文件，自研 ~1167 行）
 
 | 文件 | 职责 | 关键导出 |
 | --- | --- | ---|
@@ -27,6 +27,7 @@ cli/bin.ts（入口）── REPL 模式 ──▶ src/app/index.ts（TUI 壳）
 | `mapping.ts` | **AgentEvent → 组件映射**（一个 turn 的渲染状态机） | `TurnRenderer`、`markdownTheme`、`summarizeJson` |
 | `commands.ts` | **斜杠命令注册表**：解析、查找、`/help` 生成、8 条内置命令 | `createCommands()`、`parseCommand()`、`findCommand()`、`slashCommands()` |
 | `layout.ts` | **尺寸断点与行级预算**（纯函数）：宽度档位、摘要长度、状态行档位、logo/提示行显示条件 | `widthClass()`、`summaryLimit()`、`statusDetail()`、`showLogo()`、`showHint()` |
+| `editor.ts` | **输入区定制**：`PlainEditor` 去掉 `Editor` 自绘的上下边线 | `PlainEditor`、`dropBorders()`、`BORDER_SENTINEL` |
 | `replay.ts` | 历史回放：`session.events` → 静态组件序列 | `replaySession()` |
 | `theme.ts` | 暗/亮两套色板 + 背景亮度判定 + 三级降级（Truecolor→256→16）+ 折叠条样式 | `themeFns()`、`PALETTES`、`schemeForBackground()`、`schemeFromEnv()` |
 | `brand.ts` | 单行品牌头组件（`render(width)` 自适应）+ 空态像素位图 | `HeaderLine`、`bitmapToBlocks()`、`logoLines()` |
@@ -171,5 +172,6 @@ logo 是 19×5 位图、每像素 2 列（38 列宽），用前景 `█` 渲染�
 | `tests/theme.spec.ts` | 背景→色板判定、`DSH_THEME` 覆盖、两套色板对比度下限（G1） |
 | `tests/commands.spec.ts` | 命令解析/别名/`/help` 对齐、各命令副作用、`/expand` 参数校验、`/` 补全回填 |
 | `tests/layout.spec.ts` | 宽度档位边界（72/100/140）、摘要长度、状态行档位、提示行与 logo 的显示条件 |
+| `tests/editor.spec.ts` | 哨兵行过滤边界、`PlainEditor.render()` 不再产出整宽横线且不超宽 |
 | pty 冒烟 | `script -qec "timeout 4 node bin.ts --session smoke"`——4 秒不崩（exit 124） |
 | 交互验证 | 真机 TTY 手测（流式/折叠/取消/回放/命令） |

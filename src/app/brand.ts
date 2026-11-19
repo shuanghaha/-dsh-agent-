@@ -12,6 +12,9 @@ import type { Component } from '@earendil-works/pi-tui'
 import { showLogo } from './layout.ts'
 import type { ThemeFns } from './theme.ts'
 
+/** 空态的入门示例：给「能做什么」三个具体出口，比一句抽象描述有用得多。 */
+const EXAMPLES = ['/help 看全部命令', '查 requests 的依赖树', '总结这个仓库的结构']
+
 /** 每字母 5 列 × 5 行的位图（1 = 像素点亮）。 */
 const GLYPHS: Record<string, string[]> = {
   D: ['01111', '10001', '10001', '10001', '01111'],
@@ -128,7 +131,8 @@ export class EmptyState implements Component {
       lines.push('')
     }
     lines.push('  ' + this.fns.text('能直接动手：读文件、搜网页、爬依赖树、派子代理'))
-    lines.push('  ' + this.fns.dim('输入 / 看命令 · 也可以直接问，例如「查 requests 的依赖树」'))
+    lines.push('')
+    for (const example of EXAMPLES) lines.push('  ' + this.fns.faint('▸ ') + this.fns.dim(example))
     return lines
   }
 }

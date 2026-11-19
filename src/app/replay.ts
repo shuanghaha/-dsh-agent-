@@ -22,13 +22,13 @@ export function replaySession(ctx: unknown, transcript: Container, session: Sess
       const calls = Array.isArray(data.toolCalls) ? (data.toolCalls as Array<{ name?: string }>) : []
       for (const call of calls) {
         if (call?.name) {
-          transcript.addChild(new Text(fns.toolRow(`▓ ${call.name} (/expand 查看)`, false)))
+          transcript.addChild(new Text(fns.toolRow(` ${call.name} (/expand 查看)`, false)))
         }
       }
       transcript.addChild(new Text(fns.orange('● ') + fns.text(String(data.text ?? ''))))
       messages++
     } else if (event.type === 'tool/result') {
-      transcript.addChild(new Text(fns.toolRow(`▓ ${String(data.name ?? 'tool')}`, Boolean(data.isError))))
+      transcript.addChild(new Text(fns.toolRow(` ${String(data.name ?? 'tool')}`, Boolean(data.isError))))
     }
   }
   transcript.addChild(new Text(fns.yellow('⚠ ') + fns.dim(`session replayed — ${messages} messages loaded`)))

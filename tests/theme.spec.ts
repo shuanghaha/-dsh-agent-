@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { PALETTES, schemeForBackground, schemeFromEnv } from '../src/app/theme.ts'
+import { PALETTES, schemeForBackground, schemeFromEnv, themeFns } from '../src/app/theme.ts'
 
 /** sRGB 相对亮度。独立实现（不复用 theme.ts 内部函数），避免自证。 */
 function luminance(hex: string): number {
@@ -63,4 +63,24 @@ test('折叠条底色与正文、失败底色互不相同，两套色板都不�
     assert.notEqual(palette.surface, palette.surfaceDanger)
     assert.notEqual(palette.surfaceDanger, palette.text)
   }
+})
+
+test('折叠条底色与页面底色可辨（≥1.2）——低于这个值就读成"没有样式"', () => {
+  for (const scheme of ['dark', 'light'] as const) {
+    const palette = PALETTES[scheme]
+    const background = BACKGROUND[scheme]
+    const normal = contrast(palette.surface, background)
+    const danger = contrast(palette.surfaceDanger, background)
+    assert.ok(normal >= 1.2, `${scheme}.surface ${normal.toFixed(3)} < 1.2`)
+    assert.ok(danger >= 1.2, `${scheme}.surfaceDanger ${danger.toFixed(3)} < 1.2`)
+  }
+})
+
+test('toolRow 带 ▌ 锚点，失败态换红条且与正常态不同', () => {
+  const fns = themeFns('light')
+  const normal = fns.toolRow(' read {"path":"a"}', false)
+  const failed = fns.toolRow(' read 失败：boom', true)
+  assert.ok(normal.includes('▌'), '正常态必须有左侧强调条')
+  assert.ok(failed.includes('▌'), '失败态必须有左侧强调条')
+  assert.notEqual(normal, failed)
 })

@@ -28,7 +28,7 @@ export interface Palette {
   red: string
   green: string
   line: string
-  /** 工具折叠条 / 展开详情的底色。 */
+  /** 工具折叠条 / 展开详情的底色（与页面底色对比 ≥1.2，否则看不出是一条）。 */
   surface: string
   /** 失败态折叠条的底色。 */
   surfaceDanger: string
@@ -44,8 +44,8 @@ const DARK: Palette = {
   red: '#e5534b',
   green: '#28c840',
   line: '#33332f',
-  surface: '#232320',
-  surfaceDanger: '#2a1f1f',
+  surface: '#2d2d26',
+  surfaceDanger: '#3a2626',
 }
 
 const LIGHT: Palette = {
@@ -58,8 +58,8 @@ const LIGHT: Palette = {
   red: '#b3261e',
   green: '#1f7a2e',
   line: '#d8d4c8',
-  surface: '#ece7da',
-  surfaceDanger: '#f6e3e0',
+  surface: '#e5ddc9',
+  surfaceDanger: '#f3d9d5',
 }
 
 export const PALETTES: Record<ColorScheme, Palette> = { dark: DARK, light: LIGHT }
@@ -77,7 +77,12 @@ export interface ThemeFns {
   line: (s: string) => string
   /** 当前色板，供需要背景色或组合样式的组件读取。 */
   palette: Palette
-  /** 工具折叠条的整行样式：正常态用 surface，失败态用 surfaceDanger + 红字。 */
+  /**
+   * 工具折叠条的整行样式：左侧 `▌` 强调条（正常橙 / 失败红）+ 右侧带底色的正文。
+   *
+   * 强调条是"这是一条工具调用"的唯一视觉锚点——终端里纯底色块不可靠（对比太低就看不见），
+   * 一条竖条在 16 色与 `NO_COLOR` 下也仍然成立。
+   */
   toolRow: (text: string, failed: boolean) => string
 }
 
@@ -124,7 +129,9 @@ export function themeFns(scheme: ColorScheme = 'dark'): ThemeFns {
     line: fg(palette.line),
     toolRow(text: string, failed: boolean): string {
       const bg = failed ? palette.surfaceDanger : palette.surface
-      return styleText(text, { fg: parseColor(failed ? palette.red : palette.text), bg: parseColor(bg) }, mode())
+      const fgHex = failed ? palette.red : palette.text
+      const bar = styleText('▌', { fg: parseColor(failed ? palette.red : palette.orange) }, mode())
+      return bar + styleText(text, { fg: parseColor(fgHex), bg: parseColor(bg) }, mode())
     },
   }
 }

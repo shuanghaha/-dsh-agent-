@@ -152,7 +152,7 @@ export class TurnRenderer {
     this.closeSection()
     this.tools++
     const summary = summarizeJson(argsJson, summaryLimit(this.columns()))
-    const row = new Text(this.fns.toolRow(`▓ ${name} ${summary}  (/expand 查看)`, false))
+    const row = new Text(this.fns.toolRow(` ${name} ${summary}  (/expand 查看)`, false))
     this.transcript.addChild(row)
     this.tui.requestRender()
     this.toolEntries.push({ id: toolCallId, name, row, detail: '', failed: false })
@@ -171,7 +171,7 @@ export class TurnRenderer {
     entry.failed = isError
     if (isError) {
       const first = content.split('\n')[0]!.slice(0, ERROR_LINE_MAX)
-      entry.row.setText(this.fns.toolRow(`▓ ⚠ ${name} failed: ${first}  (/expand)`, true))
+      entry.row.setText(this.fns.toolRow(` ⚠ ${name} 失败：${first}  (/expand)`, true))
     }
   }
 

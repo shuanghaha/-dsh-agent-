@@ -15,7 +15,6 @@
 import {
   ProcessTerminal,
   TuiAltScreen,
-  Editor,
   Text,
   matchesKey,
   styleText,
@@ -32,6 +31,7 @@ import type { Context } from 'cordis'
 import type { AgentHandle } from '../core/agent/index.ts'
 import { schemeForBackground, schemeFromEnv, themeFns, type ColorScheme, type ThemeFns } from './theme.ts'
 import { EmptyState, HeaderLine } from './brand.ts'
+import { PlainEditor } from './editor.ts'
 import { showHint, statusDetail } from './layout.ts'
 import { TurnRenderer } from './mapping.ts'
 import { replaySession } from './replay.ts'
@@ -150,23 +150,26 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
   const fmtTok = (n: number): string =>
     n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n)
 
+  // 三档灰承担层级：状态词（dim）→ 主干计数（text）→ 性能指标（faint）。
   const status = new Line((width) => {
     const detail = statusDetail(width)
     const dot = busy ? fns.orange('●') : fns.green('●')
-    const parts = [`${turnCount} turns`]
-    if (detail !== 'turns') parts.push(`${totalTools} tools`)
+    const head = [`${turnCount} turns`]
+    if (detail !== 'turns') head.push(`${totalTools} tools`)
+    const tail: string[] = []
     if (detail === 'all') {
       const totalTok = totals.prompt + totals.completion
       if (totalTok) {
-        parts.push(`${fmtTok(totalTok)} tok`)
-        if (totals.seconds > 0) parts.push(`${Math.round(totals.completion / totals.seconds)} tok/s`)
-        if (totals.cacheHit) parts.push(`缓存 ${Math.round((totals.cacheHit / totals.prompt) * 100)}%`)
+        tail.push(`${fmtTok(totalTok)} tok`)
+        if (totals.seconds > 0) tail.push(`${Math.round(totals.completion / totals.seconds)} tok/s`)
+        if (totals.cacheHit) tail.push(`缓存 ${Math.round((totals.cacheHit / totals.prompt) * 100)}%`)
       }
     }
-    return `${dot} ${fns.dim(busy ? 'running' : 'idle')}  ${fns.text(parts.join(' · '))}`
+    const left = `${dot} ${fns.dim(busy ? 'running' : 'idle')}  ${fns.text(head.join(' · '))}`
+    return tail.length ? left + '  ' + fns.faint(tail.join(' · ')) : left
   })
 
-  const editor = new Editor(tui, editorTheme(fns) as never, { paddingX: 1 })
+  const editor = new PlainEditor(tui, editorTheme(fns) as never, { paddingX: 1 })
   const hint = new Line(() => {
     if (!showHint(terminal.rows)) return null
     return busy
@@ -251,6 +254,8 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
     hideEmpty()
     busy = true
     turnCount++
+    // turn 之间留一空行：对话的呼吸感全靠它，挤在一起会读成一段连续输出
+    if (turnCount > 1) print('')
     updateStatus()
     const turn = new TurnRenderer(tui, transcript, scrollToEnd, fns, () => terminal.columns)
     current = turn

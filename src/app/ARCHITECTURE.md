@@ -28,7 +28,7 @@ cli/bin.ts（入口）── REPL 模式 ──▶ src/app/index.ts（TUI 壳）
 | `commands.ts` | **斜杠命令注册表**：解析、查找、`/help` 生成、8 条内置命令 | `createCommands()`、`parseCommand()`、`findCommand()`、`slashCommands()` |
 | `layout.ts` | **尺寸断点与行级预算**（纯函数）：宽度档位、摘要长度、状态行档位、logo/提示行显示条件 | `widthClass()`、`summaryLimit()`、`statusDetail()`、`showLogo()`、`showHint()` |
 | `editor.ts` | **输入区定制**：`BoxedEditor` 把 `Editor` 的直线边框换成圆角对话框 | `BoxedEditor` |
-| `tool-view.ts` | **工具结果的呈现**：参数按工具语义压扁、结果量摘要、搜索结果解析与结构化排版 | `summarizeToolArgs()`、`summarizeToolResult()`、`parseSearchDigest()`、`formatSearchDetail()` |
+| `tool-view.ts` | **工具结果的呈现**：参数摘要（内置措辞 + schema 兜底）、结果量、搜索结果解析与结构化排版 | `summarizeToolArgs()`、`paramSchemaOf()`、`primaryArg()`、`summarizeToolResult()`、`parseSearchDigest()`、`formatSearchDetail()` |
 | `replay.ts` | 历史回放：`session.events` → 静态组件序列 | `replaySession()` |
 | `theme.ts` | 暗/亮两套色板 + 背景亮度判定 + `NO_COLOR` + 三级降级 + 折叠条/详情块样式 | `themeFns()`、`PALETTES`、`schemeForBackground()`、`schemeFromEnv()`、`colorsDisabled()` |
 | `brand.ts` | 单行品牌头组件（`render(width)` 自适应）+ 空态像素位图 | `HeaderLine`、`bitmapToBlocks()`、`logoLines()` |
@@ -176,6 +176,6 @@ logo 是 19×5 位图、每像素 2 列（38 列宽），用前景 `█` 渲染�
 | `tests/editor.spec.ts` | 圆角边线（`╭ ╮ ╰ ╯`）、边线宽度等于视口、窄视口退化不超宽 |
 | `tests/theme.spec.ts` | 另含：`NO_COLOR` 下所有颜色函数恒等、锚点保留、未设时确实出 ANSI |
 | `tests/agent.spec.ts` | 另含：`turn-end.contextTokens` 取最后一步 `promptTokens`，而 `usage` 仍是累加 |
-| `tests/tool-view.spec.ts` | 搜索解析（含非搜索输出返回 undefined）、参数压扁、结果量、详情排版 |
+| `tests/tool-view.spec.ts` | 搜索解析（含非搜索输出返回 undefined）、参数压扁、结果量、详情排版；另含 schema 兜底路径（虚构工具 `weather_query`） |
 | pty 冒烟 | `script -qec "timeout 4 node bin.ts --session smoke"`——4 秒不崩（exit 124） |
 | 交互验证 | 真机 TTY 手测（流式/折叠/取消/回放/命令） |

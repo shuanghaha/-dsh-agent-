@@ -75,7 +75,7 @@ src/                        # 一个目录 = 一个 Cordis 插件模块
     bin.ts                                    — CLI 入口
 
 tests/                      — *.spec.ts，使用 node:test
-docs/                       — 设计文档
+docs/                       — 设计文档（[使用文档](docs/usage.md) · [TUI 规范](docs/tui.md)）
 .local/                     — 本机工具（gitignored）
 lib/                        — tsc 构建产物（gitignored）
 cordis.patch.yml            — 14 个插件入口的默认组合

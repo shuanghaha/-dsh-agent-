@@ -11,7 +11,13 @@ import { Loader, Markdown, Text, styleText, getTerminalColorMode } from '@earend
 import type { TUI, Container } from '@earendil-works/pi-tui'
 import type { LlmUsage } from '../llm/llm/types.ts'
 import { DETAIL_MAX_LINES, summaryLimit } from './layout.ts'
-import { formatSearchDetail, parseSearchDigest, summarizeToolArgs, summarizeToolResult } from './tool-view.ts'
+import {
+  formatSearchDetail,
+  parseSearchDigest,
+  summarizeToolArgs,
+  summarizeToolResult,
+  type ParamSchema,
+} from './tool-view.ts'
 import type { ThemeFns } from './theme.ts'
 
 const ERROR_LINE_MAX = 60
@@ -100,6 +106,8 @@ export class TurnRenderer {
     private readonly fns: ThemeFns,
     /** 当前终端列数与行数；摘要与详情长度按断点裁剪（见 layout.ts）。 */
     private readonly columns: () => number,
+    /** 按工具名取参数 schema；缺省时参数摘要退回通用启发式（见 tool-view）。 */
+    private readonly schemaFor: (name: string) => ParamSchema | undefined = () => undefined,
     loaderMessage = 'Thinking…',
   ) {
     this.loader = new Loader(this.tui, fns.orange, fns.dim, loaderMessage, {
@@ -152,7 +160,7 @@ export class TurnRenderer {
   onToolCall(toolCallId: string, name: string, argsJson: string): void {
     this.closeSection()
     this.tools++
-    const args = summarizeToolArgs(name, argsJson, summaryLimit(this.columns()))
+    const args = summarizeToolArgs(name, argsJson, summaryLimit(this.columns()), this.schemaFor(name))
     const row = line(this.fns.toolRow(` ${name} ${args}  (/expand)`, false))
     this.transcript.addChild(row)
     this.tui.requestRender()

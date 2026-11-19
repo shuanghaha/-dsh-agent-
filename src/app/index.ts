@@ -32,6 +32,7 @@ import { BoxedEditor } from './editor.ts'
 import { showHint, statusDetail } from './layout.ts'
 import { TurnRenderer } from './mapping.ts'
 import { replaySession } from './replay.ts'
+import { paramSchemaOf } from './tool-view.ts'
 import {
   createCommands,
   findCommand,
@@ -270,7 +271,14 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
     updateStatus()
     // 先打用户消息再建渲染器：渲染器构造时就会挂 Loader，顺序反了 spinner 会跑到消息上方
     print(fns.faint('> ') + fns.text(input))
-    const turn = new TurnRenderer(tui, transcript, fns, () => terminal.columns)
+    const turn = new TurnRenderer(
+      tui,
+      transcript,
+      fns,
+      () => terminal.columns,
+      // 参数摘要按工具自己的 JSON Schema 取主字段：插件新增的工具无需改渲染层
+      (toolName) => paramSchemaOf(ctx.tools.get(toolName)?.parameters),
+    )
     current = turn
     const controller = new AbortController()
     activeController = controller
@@ -307,6 +315,13 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
   // ⑧ 终端信号（不是功能入口）：Ctrl+C 中断 / 连按两次退出；Ctrl+D 退出
   const exitCount = { value: 0 }
   tui.addInputListener((data) => {
+    // Esc 在 turn 进行中是「取消」，交给编辑器会把这次按键变成清空输入——两者都要，
+    // 但取消优先；空闲时仍由 Editor 处理（清空输入）。
+    if (busy && matchesKey(data, 'esc')) {
+      activeController?.abort()
+      exitCount.value = 0
+      return { consume: true }
+    }
     if (matchesKey(data, 'ctrl+c')) {
       if (busy) {
         activeController?.abort()

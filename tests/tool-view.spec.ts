@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   domainOf,
   formatSearchDetail,
+  paramSchemaOf,
   parseSearchDigest,
   summarizeToolArgs,
   summarizeToolResult,
@@ -66,4 +67,32 @@ test('formatSearchDetail 首行是查询，之后每条一行且带域名链接'
   assert.match(lines[1]!, /^1\. 湛江天气预报/)
   assert.ok(lines[1]!.includes('weather.com.cn'))
   assert.ok(lines[2]!.includes('weather.cma.cn'))
+})
+
+test('未内置的新工具：按 schema 挑主字段，插件加进来不用改渲染层', () => {
+  const schema = paramSchemaOf({
+    type: 'object',
+    properties: { city: { type: 'string' }, days: { type: 'number' }, tags: { type: 'array' } },
+    required: ['city'],
+  })
+  assert.equal(summarizeToolArgs('weather_query', '{"city":"湛江","days":3}', 40, schema), '湛江')
+
+  // required 里第一个取不到值时继续往后找
+  const twoRequired = paramSchemaOf({
+    properties: { city: { type: 'string' }, q: { type: 'string' } },
+    required: ['city', 'q'],
+  })
+  assert.equal(summarizeToolArgs('search_v2', '{"q":"deepseek"}', 40, twoRequired), 'deepseek')
+
+  // 完全没有 schema：退回参数里任意字符串字段
+  assert.equal(summarizeToolArgs('whatever', '{"foo":"bar"}', 40), 'bar')
+
+  // 只有数字参数：退回原始 JSON，不编造内容
+  assert.equal(summarizeToolArgs('calc', '{"n":3}', 40), '{"n":3}')
+})
+
+test('paramSchemaOf 对畸形 schema 返回 undefined，不影响渲染', () => {
+  assert.equal(paramSchemaOf(undefined), undefined)
+  assert.equal(paramSchemaOf('nope'), undefined)
+  assert.equal(paramSchemaOf({ type: 'object' }), undefined)
 })

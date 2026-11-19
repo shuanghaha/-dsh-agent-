@@ -4,6 +4,9 @@
  * 输入侧以**斜杠命令**为唯一功能入口（`/help` 列出全部），不设功能快捷键；
  * 只保留终端级信号（Ctrl+C 中断 / 连按两次退出）。
  *
+ * 布局按终端尺寸分档（见 layout.ts）：所有随宽度变化的部分都实现
+ * `Component.render(width)`，不在构造时烘焙宽度，因此 resize 自动生效。
+ *
  * 设计契约：core 域零改动——本模块只订阅 `AgentEvent` 并渲染。
  *
  * @module dsh-mini/app
@@ -24,11 +27,12 @@ import {
   isViewportTUI,
   CombinedAutocompleteProvider,
 } from '@earendil-works/pi-tui'
-import type { AutocompleteProvider, TUI } from '@earendil-works/pi-tui'
+import type { AutocompleteProvider, Component, TUI } from '@earendil-works/pi-tui'
 import type { Context } from 'cordis'
 import type { AgentHandle } from '../core/agent/index.ts'
 import { schemeForBackground, schemeFromEnv, themeFns, type ColorScheme, type ThemeFns } from './theme.ts'
-import { HeaderLine } from './brand.ts'
+import { EmptyState, HeaderLine } from './brand.ts'
+import { showHint, statusDetail } from './layout.ts'
 import { TurnRenderer } from './mapping.ts'
 import { replaySession } from './replay.ts'
 import {
@@ -47,6 +51,18 @@ export interface StartTuiOptions {
   model?: string
   version?: string
   cwd: string
+}
+
+/** 一行文本，内容按当前宽度现算；返回 null 表示这一行不占高度（用于窄屏收起）。 */
+class Line implements Component {
+  constructor(private readonly content: (width: number) => string | null) {}
+
+  invalidate(): void {}
+
+  render(width: number): string[] {
+    const text = this.content(width)
+    return text === null ? [] : [text]
+  }
 }
 
 /**
@@ -91,21 +107,37 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
     tui.requestRender()
   }
 
-  // ② 品牌：header 恒占 1 行；第二行是随消息滚走的一次性引导
+  // ② 品牌头：恒占 1 行；cwd 单独一行，随消息滚走
   const addHeader = (): void => {
     transcript.addChild(new HeaderLine({ version, model, sessionName }, fns))
-    print(fns.dim(options.cwd) + fns.faint('  · /help 查看命令'))
+    print(fns.faint(options.cwd))
   }
   addHeader()
 
-  // ③ 回放（历史会话）
+  // ③ 空态：没有历史时给出身份 + 能力 + 入口；首条消息或清屏后增删
+  let empty: EmptyState | null = null
+  const showEmpty = (): void => {
+    if (empty) return
+    empty = new EmptyState(fns, () => terminal.rows)
+    transcript.addChild(empty)
+    tui.requestRender()
+  }
+  const hideEmpty = (): void => {
+    if (!empty) return
+    transcript.removeChild(empty)
+    empty = null
+  }
+
+  // ④ 回放（历史会话）；没有历史才显示空态
   const existing = ctx.sessions.get(sessionName)
   if (existing && existing.events.length) {
     replaySession(ctx, transcript, existing, fns)
     scrollToEnd()
+  } else {
+    showEmpty()
   }
 
-  // ④ dock：状态行（1）→ 输入（Editor 自带上下边线，3）→ 提示行（1）
+  // ⑤ dock：状态行（1）→ 输入（Editor 自带上下边线，3）→ 提示行（1）
   let busy = false
   let activeController: AbortController | null = null
   let current: TurnRenderer | null = null
@@ -115,40 +147,50 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
   const fmtTok = (n: number): string =>
     n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n)
 
-  const statusText = new Text('')
-  const updateStatus = (): void => {
-    const state = busy ? 'running' : 'idle'
+  const status = new Line((width) => {
+    const detail = statusDetail(width)
     const dot = busy ? fns.orange('●') : fns.green('●')
-    const parts = [`${turnCount} turns`, `${totalTools} tools`]
-    const totalTok = totals.prompt + totals.completion
-    if (totalTok) {
-      parts.push(`${fmtTok(totalTok)} tok`)
-      if (totals.seconds > 0) parts.push(`${Math.round(totals.completion / totals.seconds)} tok/s`)
-      if (totals.cacheHit) parts.push(`缓存 ${Math.round((totals.cacheHit / totals.prompt) * 100)}%`)
+    const parts = [`${turnCount} turns`]
+    if (detail !== 'turns') parts.push(`${totalTools} tools`)
+    if (detail === 'all') {
+      const totalTok = totals.prompt + totals.completion
+      if (totalTok) {
+        parts.push(`${fmtTok(totalTok)} tok`)
+        if (totals.seconds > 0) parts.push(`${Math.round(totals.completion / totals.seconds)} tok/s`)
+        if (totals.cacheHit) parts.push(`缓存 ${Math.round((totals.cacheHit / totals.prompt) * 100)}%`)
+      }
     }
-    statusText.setText(`${dot} ${fns.dim(state)}  ${fns.text(parts.join(' · '))}`)
-  }
-  updateStatus()
+    return `${dot} ${fns.dim(busy ? 'running' : 'idle')}  ${fns.text(parts.join(' · '))}`
+  })
 
   const editor = new Editor(tui, editorTheme(fns) as never, { paddingX: 1 })
-  const hint = new Text(fns.yellow('▶ ') + fns.dim('esc 清空/中断 · /help 命令 · ctrl+c 中断，两次退出'))
+  const hint = new Line(() => {
+    if (!showHint(terminal.rows)) return null
+    return busy
+      ? fns.yellow('● ') + fns.dim('正在生成… · ctrl+c 中断')
+      : fns.yellow('▶ ') + fns.dim('esc 清空 · /help 命令 · ctrl+c 两次退出')
+  })
 
   if (isViewportTUI(tui)) {
     tui.setLayoutRoot(
       new VStack([
         { component: scrollView, basis: 0, grow: 1, minSize: 1 },
-        { component: new VStack([statusText, editor, hint]), basis: 'auto', shrink: 0 },
+        { component: new VStack([status, editor, hint]), basis: 'auto', shrink: 0 },
       ]),
     )
   } else {
     // 非 viewport 环境兜底：退化为追加式
     tui.addChild(transcript)
-    tui.addChild(statusText)
+    tui.addChild(status)
     tui.addChild(editor)
     tui.addChild(hint)
   }
 
-  // ⑤ 斜杠命令：唯一的功能入口
+  const updateStatus = (): void => {
+    tui.requestRender()
+  }
+
+  // ⑥ 斜杠命令：唯一的功能入口
   const commands = createCommands()
   const commandContext: CommandContext = {
     scheme,
@@ -159,6 +201,7 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
     exit: () => void finish(busy ? 130 : 0),
     clear: () => {
       transcript.clear()
+      empty = null
       turnCount = 0
       totalTools = 0
       totals.prompt = 0
@@ -167,6 +210,7 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
       totals.seconds = 0
       current = null
       addHeader()
+      showEmpty()
       updateStatus()
       scrollToEnd()
     },
@@ -193,7 +237,7 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
   )
   editor.setAutocompleteProvider(autocomplete)
 
-  // ⑥ 提交：斜杠命令优先，其余送给模型
+  // ⑦ 提交：斜杠命令优先，其余送给模型
   editor.onSubmit = (text: string) => {
     const input = text.trim()
     if (!input) return
@@ -201,10 +245,11 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
     if (runCommand(input)) return
     if (busy) return
 
+    hideEmpty()
     busy = true
     turnCount++
     updateStatus()
-    const turn = new TurnRenderer(tui, transcript, scrollToEnd, fns)
+    const turn = new TurnRenderer(tui, transcript, scrollToEnd, fns, () => terminal.columns)
     current = turn
     turn.echoUser(input)
     const controller = new AbortController()
@@ -217,13 +262,12 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
           else if (event.type === 'tool-result') turn.onToolResult(event.toolCallId, event.name, event.isError, event.content)
           else if (event.type === 'turn-end') {
             if (event.usage) turn.onUsage(event.usage)
-            turn.end(event.reason)
+            turn.end(event.reason, event.error)
             break
           }
         }
       } catch (error) {
-        turn.end('error')
-        transcript.addChild(new Text(fns.red('● ✖ ') + fns.dim(error instanceof Error ? error.message : String(error))))
+        turn.end('error', error instanceof Error ? error.message : String(error))
       } finally {
         const u = turn.usage
         totals.prompt += u?.promptTokens ?? 0
@@ -239,7 +283,7 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
     })()
   }
 
-  // ⑦ 终端信号（不是功能入口）：Ctrl+C 中断 / 连按两次退出；Ctrl+D 退出
+  // ⑧ 终端信号（不是功能入口）：Ctrl+C 中断 / 连按两次退出；Ctrl+D 退出
   const exitCount = { value: 0 }
   tui.addInputListener((data) => {
     if (matchesKey(data, 'ctrl+c')) {

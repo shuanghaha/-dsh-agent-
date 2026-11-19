@@ -19,13 +19,14 @@ cli/bin.ts（入口）── REPL 模式 ──▶ src/app/index.ts（TUI 壳）
 
 **核心契约**：`core → app` 禁止（AGENTS.md 第 6 条）——agent-loop 只产出 `AgentEvent`，渲染是订阅者的决定。因此 TUI 是纯消费者：core 零改动，业务工具（crawl/task/web…）以事件形态自动进入界面。
 
-### 1.2 模块划分（6 文件，自研 ~934 行）
+### 1.2 模块划分（7 文件，自研 ~1112 行）
 
 | 文件 | 职责 | 关键导出 |
 | --- | --- | ---|
 | `index.ts` | TUI 主循环：配色探测、布局根、命令分发、Editor 提交、终端信号、退出 | `startTui(ctx, options)` |
 | `mapping.ts` | **AgentEvent → 组件映射**（一个 turn 的渲染状态机） | `TurnRenderer`、`markdownTheme`、`summarizeJson` |
 | `commands.ts` | **斜杠命令注册表**：解析、查找、`/help` 生成、8 条内置命令 | `createCommands()`、`parseCommand()`、`findCommand()`、`slashCommands()` |
+| `layout.ts` | **尺寸断点与行级预算**（纯函数）：宽度档位、摘要长度、状态行档位、logo/提示行显示条件 | `widthClass()`、`summaryLimit()`、`statusDetail()`、`showLogo()`、`showHint()` |
 | `replay.ts` | 历史回放：`session.events` → 静态组件序列 | `replaySession()` |
 | `theme.ts` | 暗/亮两套色板 + 背景亮度判定 + 三级降级（Truecolor→256→16）+ 折叠条样式 | `themeFns()`、`PALETTES`、`schemeForBackground()`、`schemeFromEnv()` |
 | `brand.ts` | 单行品牌头组件（`render(width)` 自适应）+ 空态像素位图 | `HeaderLine`、`bitmapToBlocks()`、`logoLines()` |
@@ -131,6 +132,22 @@ Enter
 - 命令**优先于 busy 判断**：turn 进行中仍可 `/expand`、`/help`、`/exit`
 - 不设功能快捷键；只保留 Esc / Ctrl+C / Ctrl+D 三个终端信号（`Ctrl+O` 已移除）
 
+### 3.8 空态与尺寸断点
+
+随宽度变化的部分一律实现 `Component.render(width)`，构造时**不烘焙**宽度——`ScrollView` 会预留边距，`terminal.columns` 算出来的值会多 1 列。高度不够时组件返回**零行**（空数组），VStack 自动让出高度。
+
+| 断点 | 影响 |
+| --- | --- |
+| 宽度 `<72` | header 只留左半；状态行只留 `● 状态 · 轮数`；摘要 24 字；提示行只留 `/help` |
+| 宽度 `72–99` | 状态行加工具数与 token；摘要 40 字 |
+| 宽度 `100–139` | 状态行加 tok/s 与缓存命中；摘要 60 字 |
+| 宽度 `≥140` | 同上（不额外加内边距，终端里居中会破坏左对齐阅读线） |
+| 高度 `<20` | 提示行返回零行，dock 由 5 行降为 4 行 |
+| 高度 `<28` 或 宽度 `<44` | 空态跳过像素 logo，只留 2 行引导 |
+
+空态由 `EmptyState` 组件承担（身份 + 能力 + 入口），首条消息前与 `/clear` 后出现；
+logo 是 19×5 位图、每像素 2 列（38 列宽），用前景 `█` 渲染——背景色块会被行合成器吃掉（D30）。
+
 ## 4. 扩展点（预留）
 
 | 方向 | 路径 |
@@ -149,5 +166,6 @@ Enter
 | `tests/app.spec.ts` | 位图尺寸/形状、全块渲染字符集、参数摘要截断 |
 | `tests/theme.spec.ts` | 背景→色板判定、`DSH_THEME` 覆盖、两套色板对比度下限（G1） |
 | `tests/commands.spec.ts` | 命令解析/别名/`/help` 对齐、各命令副作用、`/expand` 参数校验、`/` 补全回填 |
+| `tests/layout.spec.ts` | 宽度档位边界（72/100/140）、摘要长度、状态行档位、提示行与 logo 的显示条件 |
 | pty 冒烟 | `script -qec "timeout 4 node bin.ts --session smoke"`——4 秒不崩（exit 124） |
 | 交互验证 | 真机 TTY 手测（流式/折叠/取消/回放/命令） |

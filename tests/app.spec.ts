@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { LOGO_BITMAP, bitmapToBlocks, LOGO_COLS, LOGO_ROWS } from '../src/app/brand.ts'
-import { summarizeJson } from '../src/app/mapping.ts'
+import { errorAdvice, summarizeJson } from '../src/app/mapping.ts'
 
 test('DSH 位图尺寸与形状', () => {
   assert.equal(LOGO_BITMAP.length, LOGO_ROWS)
@@ -35,4 +35,13 @@ test('summarizeJson 截断超长参数', () => {
   const cut = summarizeJson(long)
   assert.equal(cut.length, 61)
   assert.ok(cut.endsWith('…'))
+})
+
+test('errorAdvice 只对可识别的错误给可执行建议，识别不了就指向命令', () => {
+  assert.match(errorAdvice('Missing API key: set DEEPSEEK_API_KEY'), /DEEPSEEK_API_KEY/)
+  assert.match(errorAdvice('DeepSeek API returned 401: unauthorized'), /DEEPSEEK_API_KEY/)
+  assert.match(errorAdvice('429 Too Many Requests'), /重试|换一个模型/)
+  assert.match(errorAdvice('fetch failed'), /网络/)
+  assert.match(errorAdvice('turn hit max-steps'), /拆小|session/)
+  assert.match(errorAdvice('some weird failure'), /\/session/)
 })

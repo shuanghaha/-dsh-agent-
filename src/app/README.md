@@ -1,17 +1,18 @@
 # app — TUI 对话界面
 
-> 状态：**设计 v4.2；P1 / P2 / P2b 已实现（双主题、header + dock 收敛、斜杠命令），P3–P5 待开工**
+> 状态：**设计 v4.3；P1–P5 全部已实现**
 > 设计规范：[docs/tui.md](../../docs/tui.md)　实现载体：pi-tui（`@earendil-works/pi-tui@1.5.2`）
 
 ## 文件职责
 
 | 文件 | 行数 | 职责 |
 | --- | --- | --- |
-| `index.ts` | 278 | TUI 主循环：配色探测、布局根、命令分发、Editor 提交、终端信号、退出 |
-| `mapping.ts` | 233 | AgentEvent → 组件映射：Loader / Markdown 流式 / 工具折叠条状态机 / 详情展开 |
+| `index.ts` | 322 | TUI 主循环：配色探测、布局根、空态增删、命令分发、Editor 提交、终端信号、退出 |
+| `mapping.ts` | 267 | AgentEvent → 组件映射：Loader / Markdown 流式 / 工具折叠条 / 详情截断展开 / 错误三段式 |
 | `commands.ts` | 160 | 斜杠命令注册表：解析、查找、`/help` 生成、8 条内置命令 |
+| `layout.ts` | 64 | 尺寸断点与行级预算：宽度档位、摘要长度、状态行档位、logo 与提示行的显示条件 |
 | `theme.ts` | 130 | 暗、亮两套色板；终端背景亮度判定；三级颜色降级；折叠条整行样式 |
-| `brand.ts` | 98 | 单行品牌头组件（`render(width)` 自适应）+ 空态像素位图 |
+| `brand.ts` | 134 | 单行品牌头组件 + 空态（像素 logo + 引导），均按 `render(width)` 自适应 |
 | `replay.ts` | 35 | 历史回放：session 事件 → 静态组件序列 |
 
 行数为 2026-11-19 实测值，改动后请同步（AGENTS.md 文档约定）。
@@ -104,9 +105,9 @@ flowchart LR
 | P1 | 双主题色板 + 背景探测 | ✅ 已实现 |
 | P2 | header 1 行 + dock 去重（7→5 行）+ 删重复快捷键行 | ✅ 已实现（3 行目标受 `Editor` 边线限制，改记 D28） |
 | P2b | 斜杠命令体系（注册表 / 补全 / 8 条命令 / 未知命令拦截） | ✅ 已实现 |
-| P3 | 空态（品牌 + 引导） | ⬜ |
-| P4 | 宽度 4 档 / 高度 3 档断点 | ⬜ |
-| P5 | 组件状态补全（busy / truncated / 错误三段式） | ⬜ |
+| P3 | 空态（品牌 + 引导） | ✅ 已实现 |
+| P4 | 宽度 4 档 / 高度 3 档断点 | ✅ 已实现 |
+| P5 | 组件状态补全（busy / truncated / 错误三段式） | ✅ 已实现 |
 
 ## 使用示例
 
@@ -163,6 +164,9 @@ node --import tsx/esm src/cli/bin.ts --session work
 - `@earendil-works/pi-tui` pin 精确版本（该库迭代活跃、fork 众多，认准官方线）
 - `Editor` 自绘上下两条细线（各占 1 行），dock 的 5 行预算里必须计入
 - header 是 `Component`（`render(width)` 自适应），不要用 `terminal.columns` 烘焙——`ScrollView` 会预留边距，算出来的宽度会多 1 列导致折行
+- **宽度/高度相关都要走 `render(width)`**：`terminal.columns` 只在构造时对，`ScrollView` 会预留边距；高度不够要让组件返回**零行**，别渲染空字符串（那仍然占 1 行）
+- 空态在首条消息与 `/clear` 之间增删，由 `index.ts` 的 `showEmpty` / `hideEmpty` 管理；`/clear` 后要重新加回
+- logo 用前景 `█` 且每像素 2 列：背景色块会被行合成器吃掉（D30）
 - 工具折叠条数据来自 session 事件，**不重复请求**；完整原始数据在 `.local/crawl/*.jsonl`
 - 子代理（task）在各自 session 中运行，本轮不嵌套渲染 TUI——摘要回主界面
 - 运行时切换主题需要重建组件（颜色已烘焙），本版不做

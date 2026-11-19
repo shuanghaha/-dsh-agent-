@@ -10,13 +10,27 @@
 import { Loader, Markdown, Text, styleText, parseColor, getTerminalColorMode } from '@earendil-works/pi-tui'
 import type { TUI, Container } from '@earendil-works/pi-tui'
 import type { LlmUsage } from '../llm/llm/types.ts'
+import { DETAIL_MAX_LINES, summaryLimit } from './layout.ts'
 import type { ThemeFns } from './theme.ts'
 
-const SUMMARY_MAX = 60
+const ERROR_LINE_MAX = 60
 const FLUSH_MS = 16
 
-export function summarizeJson(json: string, max = SUMMARY_MAX): string {
+export function summarizeJson(json: string, max = 60): string {
   return json.length > max ? json.slice(0, max) + '…' : json
+}
+
+/**
+ * 失败时的「下一步」建议。
+ *
+ * 只按可识别的错误特征给出可执行动作；识别不了就不编建议，只指向命令。
+ */
+export function errorAdvice(message: string): string {
+  if (/api key|401|403|unauthor/i.test(message)) return '检查 .env 里的 DEEPSEEK_API_KEY，或用 /model 确认模型'
+  if (/429|rate.?limit/i.test(message)) return '等一会儿再试，或用 /model 换一个模型'
+  if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|fetch failed|idle/i.test(message)) return '检查网络与代理后重试'
+  if (/max.?steps/i.test(message)) return '把问题拆小重试，或用 /session 查看已发生的事件'
+  return '/session 查看会话，/help 查看可用命令'
 }
 
 /** Markdown 元素主题（v1：结构保真 + 基础样式）。 */
@@ -75,6 +89,8 @@ export class TurnRenderer {
     private readonly transcript: Container,
     private readonly scrollToEnd: () => void,
     private readonly fns: ThemeFns,
+    /** 当前终端列数与行数；摘要与详情长度按断点裁剪（见 layout.ts）。 */
+    private readonly columns: () => number,
     loaderMessage = 'Thinking…',
   ) {
     this.loader = new Loader(this.tui, fns.orange, fns.dim, loaderMessage, {
@@ -135,7 +151,8 @@ export class TurnRenderer {
   onToolCall(toolCallId: string, name: string, argsJson: string): void {
     this.closeSection()
     this.tools++
-    const row = new Text(this.fns.toolRow(`▓ ${name} ${summarizeJson(argsJson)}  (/expand 查看)`, false))
+    const summary = summarizeJson(argsJson, summaryLimit(this.columns()))
+    const row = new Text(this.fns.toolRow(`▓ ${name} ${summary}  (/expand 查看)`, false))
     this.transcript.addChild(row)
     this.tui.requestRender()
     this.toolEntries.push({ id: toolCallId, name, row, detail: '', failed: false })
@@ -153,7 +170,8 @@ export class TurnRenderer {
     entry.detail = content
     entry.failed = isError
     if (isError) {
-      entry.row.setText(this.fns.toolRow(`▓ ⚠ ${name} failed: ${content.split('\n')[0]!.slice(0, 80)}  (/expand)`, true))
+      const first = content.split('\n')[0]!.slice(0, ERROR_LINE_MAX)
+      entry.row.setText(this.fns.toolRow(`▓ ⚠ ${name} failed: ${first}  (/expand)`, true))
     }
   }
 
@@ -175,6 +193,7 @@ export class TurnRenderer {
    * 展开/收起第 n 条已返回结果的工具详情（从 1 数，1 = 最近）。
    *
    * 同一时刻只展开一条：换一条时先收起旧的；再点同一条即收起。
+   * 详情超过 `DETAIL_MAX_LINES` 行时截断，避免一次工具输出吃掉整屏。
    * 返回是否发生了展开或收起——没有可展开项时返回 false，由调用方提示。
    */
   expand(index = 1): boolean {
@@ -193,9 +212,15 @@ export class TurnRenderer {
       if (previous.entry === target) return true
     }
     if (!target) return previous !== null
+
+    const all = target.detail.split('\n')
+    const shown = all.slice(0, DETAIL_MAX_LINES)
+    const rest = all.length - shown.length
+    const body = rest > 0 ? `${shown.join('\n')}\n… (+${rest} 行)` : shown.join('\n')
+
     const component = new Text(
       styleText(
-        target.detail,
+        body,
         { fg: parseColor(this.fns.palette.dim), bg: parseColor(this.fns.palette.surface) },
         getTerminalColorMode(),
       ),
@@ -208,8 +233,12 @@ export class TurnRenderer {
     return true
   }
 
-  /** turn 结束：刷新缓冲、清 Loader、打印统计行。 */
-  end(reason: string): void {
+  /**
+   * turn 结束：刷新缓冲、清 Loader、打印末行。
+   *
+   * 失败走三段式（发生什么 / 为什么 / 下一步），原因与建议都留在 transcript 里可回溯。
+   */
+  end(reason: string, detail?: string): void {
     if (this.loader) {
       this.tui.removeChild(this.loader)
       this.loader.stop()
@@ -222,7 +251,12 @@ export class TurnRenderer {
       return
     }
     if (reason === 'error') {
-      this.transcript.addChild(new Text(this.fns.red('● ✖ turn failed')))
+      this.transcript.addChild(new Text(this.fns.red('● ✖ turn 失败')))
+      if (detail) {
+        const first = detail.split('\n')[0]!.slice(0, 160)
+        this.transcript.addChild(new Text('  ' + this.fns.dim('原因：') + this.fns.text(first)))
+        this.transcript.addChild(new Text('  ' + this.fns.dim('下一步：') + this.fns.dim(errorAdvice(detail))))
+      }
       return
     }
     this.statusLine = new Text(

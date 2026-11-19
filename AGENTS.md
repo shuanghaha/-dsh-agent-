@@ -36,7 +36,7 @@
 
 ## 模块结构
 
-模块 = `src/<域>/<模块>/` 目录。能力域：`core` / `llm` / `fs` / `web` / `cli` / `crawl` / `app`（`app` 为 TUI 交互壳层，规划中）。
+模块 = `src/<域>/<模块>/` 目录。能力域：`core` / `llm` / `fs` / `web` / `cli` / `crawl` / `app`（`app` 为 TUI 交互壳层）。
 
 1. **一目录一模块**：每个模块目录必须有 `index.ts`，它是该模块唯一的聚合入口；模块外部只从 `index.ts` 引用，不引用目录内部其它文件。
 2. **`types.ts` 是叶子契约**：只放接口、类型与 `declare module 'cordis'` 声明合并，**不得 import 任何 `index.ts`**；类型图必须是 DAG。

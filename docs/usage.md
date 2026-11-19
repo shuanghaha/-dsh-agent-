@@ -17,6 +17,27 @@ dsh doctor                         # 环境诊断：key / 网络 / 目录 / 插�
 
 没做全局链接时用 `node --import tsx/esm src/cli/bin.ts` 代替 `dsh`。
 
+### 1.1 脚本化：`--json`
+
+`--json` 把 `AgentEvent` 按 **NDJSON**（一行一个 JSON）写到 stdout，不带任何给人读的文本，适合管道消费：
+
+```bash
+dsh --json -p "查 requests 的依赖树" | jq -c 'select(.type == "tool-result")'
+```
+
+| 特性 | 说明 |
+| --- | --- |
+| 事件覆盖面 | `turn-start` / `text-delta` / `tool-call` / `tool-result` / `turn-end`（与 TUI 看到的完全一致） |
+| `turn-end` 附带 | `reason`、`usage`（整轮累计）、`contextTokens`（最后一步的上下文长度） |
+| 退出码 | 正常 `0` / 模型或工具出错 `1` / 被中断 `130` |
+| 限制 | 必须配合 `-p` 或管道输入；TUI 无法输出 NDJSON，所以 `--json` 不带 prompt 会直接报错退出 |
+
+```console
+$ dsh --json -p "hi" | head -2
+{"type":"turn-start"}
+{"type":"text-delta","text":"Hello"}
+```
+
 ---
 
 ## 2. 界面每一行是什么

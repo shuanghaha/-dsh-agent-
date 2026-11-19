@@ -12,11 +12,11 @@
 
 | 形态 | 说明 |
 | --- | --- |
-| CLI | `dsh-mini "任务"`（one-shot）、REPL、管道输入 |
-| 库 | 15 个模块以 `dsh-mini/<模块>` 导出，可被其他项目引用 |
-| 组合 | 全部能力是 Cordis 插件，通过 `cordis.patch.yml` 增删 |
+| CLI | TUI（默认，TTY 下进入）、`-p "任务"`（one-shot）、管道输入、`--json`（NDJSON 事件流） |
+| 库 | 22 个模块、71 条 exports，以 `dsh-mini/<模块>` 暴露，可被其他项目引用 |
+| 组合 | 全部能力是 Cordis 插件：`cordis.patch.yml` 为默认组合，`--preset` 换整套、`--patch` 叠加覆盖、`--dump-config` 打印装配结果 |
 
-**当前状态**：harness 与爬虫域均已实现并通过验证（22 个模块、34 个源文件、4055 行、88 个测试全过、24 条 exports）。爬虫域支持 **PyPI + npm + GitHub 三源采集与交叉核验**、落盘缓存与可复现输出；Web 域支持 **DeepSeek 搜索/抓取 + Tavily 双 provider 自动 failover**；新增**单层子代理（task 工具）**用于任务级并行。OSV 适配器留 M3。
+**当前状态**：harness、爬虫域、Web 域与 TUI 壳层均已实现并通过验证（22 个模块、44 个源文件、5861 行、139 个测试全过、71 条 exports）。爬虫域支持 **PyPI + npm + GitHub 三源采集与交叉核验**、落盘缓存与可复现输出；Web 域支持 **DeepSeek 搜索/抓取 + Tavily 双 provider 自动 failover**；新增**单层子代理（task 工具）**用于任务级并行；TUI 壳层（`src/app`）提供斜杠命令入口、按 schema 渲染的工具行、`NO_COLOR` 与双主题；CLI 另有 `--json` 事件流供脚本消费。OSV 适配器留 M3。
 
 ## 2. 背景与问题
 

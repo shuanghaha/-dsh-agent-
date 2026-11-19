@@ -13,6 +13,8 @@
 | `edit` | `fs/tool-fs` | 精确替换一段文本 | ✅ 磁盘写 | 改一处代码/一行配置 |
 | `web_search` | `web/tool-web` | 联网搜索 | 外部请求 | 需要最新资料（有 Tavily key 时） |
 | `web_fetch` | `web/tool-web` | 抓取单个网页正文 | 外部请求 | 已知 URL、要读全文 |
+| `task` | `core/tool-task` | 派子代理完成自洽子任务 | 额外模型调用 | 独立、可并行、不想污染主上下文 |
+| `crawl_seed` | `crawl/tool-crawl` | 采集依赖树并多源核验 | 外部请求 + 磁盘写 | 查依赖 / license 冲突 / 核验 |
 
 **共同约定**：错误一律以 `isError: true` 的**结果**返回，不抛异常——turn 不会因为一次工具失败而中断。
 
@@ -192,7 +194,93 @@ This domain is for use in documentation examples without needing permission. Thi
 
 ---
 
-## 6. 错误形态总表（模型看到什么）
+## 6. `task` — 子代理
+
+**触发场景**：一件独立、可并行、且不该污染主上下文的子任务（爬多个包、查一个主题、产出一段文档）。
+
+### 调用
+
+```json
+{"name": "task", "arguments": {"task": "只回答两个字符：OK。不要输出任何其他内容。"}}
+```
+
+### 正常输出（本机真实返回，2 字节）
+
+```
+OK
+```
+
+子代理内部可能跑了完整的一轮（含多次工具调用），主代理只拿到它**最后一条 assistant 文本**。
+
+### 错误形态
+
+两种情况由代码保证（`depth` 守卫与入参校验），未构造真实会话验证：
+
+```
+nested sub-agents are not allowed (depth limit reached)
+task must be a non-empty string
+sub-agent failed: <原因>
+```
+
+### 注意
+
+- 子代理**看不到**主对话，指令必须自洽（"按上面的结论" 会让它跑偏）。
+- 事件不透传：它的 `text-delta` 不进主 transcript，TUI 里只看到一行工具条。
+- 一次调用 = 一条完整模型链，适合"独立且可并行"，不适合把小事拆碎。
+
+---
+
+## 7. `crawl_seed` — 依赖树采集与多源核验
+
+**触发场景**：用户要"查某包的依赖树 / license 冲突 / 交叉核验"。
+
+### 调用
+
+```json
+{"name": "crawl_seed", "arguments": {"seed": ["requests"], "depth": 1}}
+```
+
+### 正常输出（本机真实返回，199 字节）
+
+```
+nodes: 5（adapter 5，model 0；visited 5，failed 0，truncated false）
+verifiedBy>=2: 5
+conflicts: 3
+- idna: license
+- urllib3: license
+- certifi: license
+written: .local/crawl/2026-11-19T02-58-33-482Z.jsonl
+```
+
+| 行 | 含义 |
+| --- | --- |
+| `nodes` | 节点数 + 各来源贡献（adapter / model 兜底）+ 去重后的 visited / failed / 是否被截断 |
+| `verifiedBy>=2` | 至少两个数据源都确认过的节点数，即核验覆盖率 |
+| `conflicts` | 需要人判断的字段冲突，逐条列出 `包名: 字段` |
+| `written` | 完整数据落盘路径（JSONL，一行一个节点） |
+
+**这是"摘要进上下文、明细进文件"的范例**：199 字节进模型，5 个节点的全部字段在 JSONL 里。
+
+### 包不存在（本机真实返回）
+
+```text
+nodes: 1（adapter 1，model 0；visited 1，failed 1，truncated false）
+verifiedBy>=2: 1
+conflicts: 0
+! this-package-does-not-exist-zzz-9999: HTTP 404 from https://pypi.org/pypi/this-package-does-not-exist-zzz-9999/json
+written: .local/crawl/2026-11-19T02-59-03-141Z.jsonl
+```
+
+注意 `isError` **仍是 false**：单个节点取数失败属于"采集结果里的事实"，不是工具失败。模型看到 `failed 1` 与 `!` 行就知道该怎么跟用户解释——这比抛错让它重试更准确。
+
+### 注意
+
+- 串行展开（同域限速 1 req/s），未命中缓存时约 2–15s/节点；缓存命中后同一棵树 47.7s → 3.6s。
+- `depth` 越大节点爆炸，超过 20 个节点时只给摘要 + Top 风险。
+
+---
+
+## 8. 错误形态总表（模型看到什么）
 
 | 错误类型 | 返回前缀 | 模型应该怎么做 |
 | --- | --- | --- |
@@ -204,12 +292,14 @@ This domain is for use in documentation examples without needing permission. Thi
 | 编辑目标不存在 | `Tool "xxx" failed: oldText was not found` | 先 read 确认原文 |
 | 缺 API key | `Tool "xxx" failed: Missing API key: set ...` | 提示用户配置，或换能力 |
 | 网络/超时 | `Tool "xxx" failed: web fetch timed out ...` | 重试或换 URL |
+| 嵌套子代理 | `nested sub-agents are not allowed (depth limit reached)` | 当前已在子代理内，自己完成 |
+| 子代理失败 | `sub-agent failed: <原因>` | 换个说法重派，或自己完成 |
 
 **关键**：所有错误都是**结果**不是异常，`isError: true` 写进会话日志，模型下一步能看到并自我修正。
 
 ---
 
-## 7. 工具调用在会话里长什么样
+## 9. 工具调用在会话里长什么样
 
 一次工具调用产生两条 durable 事件（`agent-loop` 负责写入）：
 
@@ -229,7 +319,7 @@ tool:      <read 的输出内容>
 
 ---
 
-## 8. 新增一个工具（以 `dep_scan` 为例）
+## 10. 新增一个工具（以 `dep_scan` 为例）
 
 注册形态（当前 harness 是手写 `ToolDefinition`，不是 `defineTool` 包装器）：
 

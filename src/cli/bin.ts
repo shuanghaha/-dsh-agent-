@@ -146,7 +146,7 @@ function listPresets(): string[] {
  * - 其他名字：优先 `presets/<name>.yml`，所以新增预设只需丢文件，不用改代码
  * - 带路径分隔符或以 `.yml` 结尾：当作相对 CWD 的文件路径（逃生口）
  */
-function resolvePreset(name: string): { path: string; label: string } {
+function locatePreset(name: string): { path: string; label: string } {
   if (name === 'standard') return { path: resolve(packageRoot, bundlePath()), label: 'standard（默认组合）' }
   const candidate = resolve(packageRoot, PRESETS_DIR, `${name}.yml`)
   if (!name.includes('/') && existsSync(candidate)) return { path: candidate, label: `${PRESETS_DIR}/${name}.yml` }
@@ -154,6 +154,24 @@ function resolvePreset(name: string): { path: string; label: string } {
   if (existsSync(asPath)) return { path: asPath, label: name }
   const available = ['standard', ...listPresets()].join(', ')
   throw new Error(`未知预设 "${name}"；可选：${available}，或传一个 YAML 文件路径`)
+}
+
+/**
+ * 把预设解析成最终组合行：一路 `extends` 到底，逐层剔除 `disable`、追加 `patch`。
+ *
+ * 与上游 DeepSeek Harness 的 profile + patch 同构——只是我们把 bundle 固定为
+ * `cordis.patch.yml`，不再单独分一层。
+ */
+function resolvePreset(name: string, depth = 0): { rows: unknown[]; label: string; chain: string[] } {
+  if (depth > 8) throw new Error(`预设 extends 出现环或过深：${name}`)
+  const located = locatePreset(name)
+  const file = readPresetFile(located.path)
+  if (!file.extends) {
+    return { rows: disableRows(file.rows, file.disable), label: located.label, chain: [located.label] }
+  }
+  const base = resolvePreset(file.extends, depth + 1)
+  const merged = [...disableRows(base.rows, file.disable), ...file.rows]
+  return { rows: merged, label: located.label, chain: [...base.chain, located.label] }
 }
 
 function bundlePath(): string {
@@ -194,6 +212,61 @@ function readPatchRows(path: string): unknown[] {
   const document: unknown = parse(readFileSync(path, 'utf8'))
   if (!Array.isArray(document)) throw new Error(`${path}: patch file must be a top-level array`)
   return document
+}
+
+/** 预设文件的解析结果：继承谁、去掉谁、自己再加什么。 */
+interface PresetFile {
+  /** 继承的预设名（`standard` 或 presets 下的名字）；缺省表示自成一档。 */
+  extends?: string
+  /** 从基座里剔除的插件 id——补丁只能追加，想"减法"只能靠它。 */
+  disable: string[]
+  /** 本层追加的组合行。 */
+  rows: unknown[]
+}
+
+/**
+ * 读一个预设文件。两种形态都支持：
+ *
+ * 1. 裸数组（旧写法）：整份组合清单，等价于 `{ rows: [...] }`
+ * 2. 对象：`{ extends: standard, disable: [id], patch: [...] }`——分层覆盖
+ */
+function readPresetFile(path: string): PresetFile {
+  const document: unknown = parse(readFileSync(path, 'utf8'))
+  if (Array.isArray(document)) return { disable: [], rows: document }
+  if (!document || typeof document !== 'object') {
+    throw new Error(`${path}: 预设必须是数组，或 { extends, disable, patch } 对象`)
+  }
+  const record = document as { extends?: unknown; disable?: unknown; patch?: unknown }
+  const disable = Array.isArray(record.disable)
+    ? record.disable.filter((item): item is string => typeof item === 'string')
+    : []
+  const rows = record.patch === undefined ? [] : record.patch
+  if (!Array.isArray(rows)) throw new Error(`${path}: patch 必须是数组`)
+  return {
+    ...(typeof record.extends === 'string' ? { extends: record.extends } : {}),
+    disable,
+    rows,
+  }
+}
+
+/** 按 id 从基座里剔除插件条目（`insert` 数组内的对象）。 */
+function disableRows(rows: unknown[], disable: readonly string[]): unknown[] {
+  if (!disable.length) return rows
+  const drop = new Set(disable)
+  const kept: unknown[] = []
+  for (const row of rows) {
+    const insert = (row as { insert?: unknown } | null)?.insert
+    if (!Array.isArray(insert)) {
+      kept.push(row)
+      continue
+    }
+    const entries = insert.filter((entry) => {
+      const id = (entry as { id?: unknown } | null)?.id
+      return !(typeof id === 'string' && drop.has(id))
+    })
+    if (entries.length) kept.push({ ...(row as object), insert: entries })
+  }
+  return kept
 }
 
 /** Entry names declared by a patch, used to avoid mounting session-jsonl twice. */
@@ -313,18 +386,18 @@ async function main(): Promise<number> {
 
   loadEnvFile(resolve(process.cwd(), '.env'))
 
-  const preset = args.preset ? resolvePreset(args.preset) : { path: resolve(packageRoot, bundlePath()), label: 'standard（默认组合）' }
-  const baseRows = readPatchRows(preset.path)
+  const preset = resolvePreset(args.preset ?? 'standard')
+  const baseRows = preset.rows
   const patchRows = args.patch ? readPatchRows(resolve(process.cwd(), args.patch)) : []
 
   if (args.dumpConfig) {
     const layers = args.patch ? [{ label: args.patch, rows: patchRows }] : []
-    process.stdout.write(dumpConfig({ label: preset.label, rows: baseRows }, layers))
+    process.stdout.write(dumpConfig({ label: preset.chain.join(' → '), rows: baseRows }, layers))
     return 0
   }
 
   const ctx = await mount()
-  await insertRows(ctx, baseRows, preset.path)
+  await insertRows(ctx, baseRows, preset.chain.join(' → '))
   if (args.patch) await insertRows(ctx, patchRows, args.patch)
   if (
     args.session &&

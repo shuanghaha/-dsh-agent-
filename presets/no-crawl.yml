@@ -1,0 +1,15 @@
+# 轻量预设：继承默认组合，只摘掉爬虫相关的三个插件。
+#
+#   dsh --preset no-crawl
+#
+# 这是「分层覆盖」的示范：不用复制 21 条插件清单，只声明「继承谁 + 去掉谁」。
+# 剩下的六个工具：read / write / edit / web_search / web_fetch / task。
+
+extends: standard
+
+disable:
+  - tool-crawl
+  - crawl
+  - crawl-deps-pypi
+  - crawl-deps-npm
+  - crawl-deps-github

@@ -191,6 +191,7 @@ dsh --preset minimal --dump-config    # 只打印装配结果，不启动
 | --- | --- | --- |
 | `standard`（默认） | read / write / edit / web_search / web_fetch / task / crawl_seed | 日常 |
 | `minimal` | read / write / edit | 离线、跑基准、排查"工具太多导致选错" |
+| `no-crawl` | read / write / edit / web_search / web_fetch / task | 只要联网检索、不要依赖树采集 |
 
 `--dump-config` 会打印真正装上的插件清单（含每个插件的 config 键），排查"为什么这个工具没出现"最直接：
 
@@ -218,8 +219,9 @@ flowchart LR
   registry --> tui["TUI 工具行<br/>name + 参数 · 条数 · 耗时"]
 ```
 
-- `--preset` 是**替换**基座（minimal 不继承 standard 的任何插件）
-- `--patch` 是**叠加**覆盖，顺序固定为「先铺预设，再盖 patch」
+- 预设有两种写法：**裸数组**（自成一档，如 `minimal`）或 **`extends` 分层**（如 `no-crawl`：继承 `standard` 再 `disable` 掉爬虫）
+- `disable` 是唯一能做"减法"的手段——Cordis 补丁只能追加条目
+- `--patch` 仍是**叠加**覆盖，顺序固定为「先铺预设（含 extends 链），再盖 patch」
 - 新增预设：丢一个 `presets/<名字>.yml` 就行，`--preset` 会自动找到它（格式见 [presets/README.md](../presets/README.md)）
 - 会话一旦开始对话就不要再换预设：历史里的工具调用在新工具集下无法解释
 

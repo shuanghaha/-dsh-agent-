@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -245,4 +245,39 @@ test('--json 没有 prompt 时拒绝启动（TUI 无法输出 NDJSON）', async 
 
   assert.equal(code, 1, '应当以退出码 1 拒绝')
   assert.match(Buffer.concat(stderr).toString('utf8'), /--json needs a prompt/)
+})
+
+test('--preset 支持 extends + disable：继承默认组合并摘掉爬虫插件', async () => {
+  const { stdout } = await run(
+    process.execPath,
+    ['--import', 'tsx/esm', 'src/cli/bin.ts', '--preset', 'no-crawl', '--dump-config'],
+    { cwd: root, timeout: 20_000 },
+  )
+  assert.match(stdout, /standard（默认组合） → presets\/no-crawl\.yml/, '链式来源要显示出来')
+  assert.match(stdout, /插件 {6}16/, '21 条基座减去 5 个爬虫插件')
+  assert.doesNotMatch(stdout, /dsh-mini\/tool-crawl/)
+  assert.doesNotMatch(stdout, /dsh-mini\/crawl-deps-/)
+  assert.match(stdout, /dsh-mini\/tool-web/, '其余插件保持不变')
+  assert.match(stdout, /dsh-mini\/tool-task/)
+})
+
+test('extends 指向不存在的预设时给出可选列表', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-preset-'))
+  const file = join(dir, 'broken.yml')
+  await writeFile(file, 'extends: no-such-preset\ndisable: []\n', 'utf8')
+  try {
+    await assert.rejects(
+      () =>
+        run(process.execPath, ['--import', 'tsx/esm', 'src/cli/bin.ts', '--preset', file, '--dump-config'], {
+          cwd: root,
+          timeout: 20_000,
+        }),
+      (error: Error & { stderr?: string }) => {
+        assert.match(error.stderr ?? '', /未知预设 "no-such-preset"/)
+        return true
+      },
+    )
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })

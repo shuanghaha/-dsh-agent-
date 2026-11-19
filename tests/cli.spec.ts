@@ -151,3 +151,36 @@ test('CLI -p 把后面的词当作 one-shot 提示词', async () => {
     await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
   }
 })
+
+test('--dump-config 打印解析后的组合，不启动运行时', async () => {
+  const { stdout } = await run(process.execPath, ['--import', 'tsx/esm', 'src/cli/bin.ts', '--dump-config'], {
+    cwd: root,
+    timeout: 20_000,
+  })
+  assert.match(stdout, /组合来源 {2}standard（默认组合）/)
+  assert.match(stdout, /插件 {6}21/)
+  assert.match(stdout, /dsh-mini\/tool-web/)
+  assert.match(stdout, /dsh-mini\/tool-crawl/)
+})
+
+test('--preset minimal 只装文件工具，未知预设给出可选列表', async () => {
+  const { stdout } = await run(
+    process.execPath,
+    ['--import', 'tsx/esm', 'src/cli/bin.ts', '--preset', 'minimal', '--dump-config'],
+    { cwd: root, timeout: 20_000 },
+  )
+  assert.match(stdout, /presets\/minimal\.yml/)
+  assert.match(stdout, /插件 {6}10/)
+  assert.match(stdout, /dsh-mini\/tool-fs/)
+  assert.doesNotMatch(stdout, /dsh-mini\/tool-web/, '最小预设不该装 web 工具')
+  assert.doesNotMatch(stdout, /dsh-mini\/tool-task/, '最小预设不该装子代理')
+
+  await assert.rejects(
+    () => run(process.execPath, ['--import', 'tsx/esm', 'src/cli/bin.ts', '--preset', 'nope', '--dump-config'], { cwd: root, timeout: 20_000 }),
+    (error: Error) => {
+      assert.match(error.message, /未知预设 "nope"/)
+      assert.match(error.message, /standard, minimal/)
+      return true
+    },
+  )
+})

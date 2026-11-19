@@ -1,0 +1,58 @@
+# 最小预设：只给「读写文件」的 Agent。
+#
+#   dsh --preset minimal
+#
+# 与默认组合（cordis.patch.yml）的差异：摘掉 web（搜索/抓取）、crawl（依赖树）、
+# task（子代理），只留 read / write / edit 三个工具。
+#
+# 用途：离线环境、跑基准、以及排查"是不是工具太多导致模型选错"。
+
+- insert:
+    - id: llm
+      name: 'dsh-mini/llm'
+
+    - id: llm-deepseek
+      name: 'dsh-mini/llm-deepseek'
+      config:
+        apiKeyEnv: DEEPSEEK_API_KEY
+        baseUrl: https://api.deepseek.com
+        model: deepseek-chat
+        maxOutputTokens: 8192
+
+    - id: session
+      name: 'dsh-mini/session'
+
+    - id: system-prompt
+      name: 'dsh-mini/system-prompt'
+      config:
+        persona: You are a helpful assistant.
+        includeRuntimeContext: true
+
+    - id: tools
+      name: 'dsh-mini/tools'
+
+    - id: agent
+      name: 'dsh-mini/agent'
+
+    - id: agent-loop
+      name: 'dsh-mini/agent-loop'
+      config:
+        maxSteps: 32
+
+    - id: fs
+      name: 'dsh-mini/fs'
+
+    - id: fs-local
+      name: 'dsh-mini/fs-local'
+      config:
+        root: .
+        maxReadBytes: 200000
+
+    - id: tool-fs
+      name: 'dsh-mini/tool-fs'
+      config:
+        read: true
+        write: true
+        edit: true
+        readMaxBytes: 200000
+        readMaxLines: 2000

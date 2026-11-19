@@ -11,7 +11,7 @@
 
 import { Context } from 'cordis'
 import Loader, { type EntryOptions } from '@cordisjs/plugin-loader'
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
 import { inspect } from 'node:util'
@@ -26,6 +26,8 @@ interface PackageJson {
 
 interface Args {
   patch?: string
+  preset?: string
+  dumpConfig: boolean
   session?: string
   sessionDir?: string
   help: boolean
@@ -39,7 +41,7 @@ const sourceMode = import.meta.url.endsWith('.ts')
 const packageJson = JSON.parse(readFileSync(resolve(packageRoot, 'package.json'), 'utf8')) as PackageJson
 
 function parseArgs(argv: string[]): Args {
-  const args: Args = { help: false, version: false, prompt: [] }
+  const args: Args = { help: false, version: false, dumpConfig: false, prompt: [] }
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index]!
     if (arg === '--help' || arg === '-h') args.help = true
@@ -54,6 +56,12 @@ function parseArgs(argv: string[]): Args {
       if (!value) throw new Error('--patch requires a file path')
       args.patch = value
     } else if (arg.startsWith('--patch=')) args.patch = arg.slice('--patch='.length)
+    else if (arg === '--preset') {
+      const value = argv[++index]
+      if (!value) throw new Error('--preset requires a name or file path')
+      args.preset = value
+    } else if (arg.startsWith('--preset=')) args.preset = arg.slice('--preset='.length)
+    else if (arg === '--dump-config') args.dumpConfig = true
     else if (arg === '--session') {
       const value = argv[++index]
       if (!value) throw new Error('--session requires an id')
@@ -75,7 +83,10 @@ function usage(): string {
     '',
     'Options:',
     '  -p, --prompt <text>    run one prompt and exit (one-shot)',
-    '  --patch <file>         insert extra composition rows from a YAML patch',
+    '  --preset <name|file>   use a preset composition instead of the default bundle',
+    '                         (standard 复用默认组合；其余从 presets/<name>.yml 找)',
+    '  --patch <file>         insert extra composition rows from a YAML patch (叠在预设之上)',
+    '  --dump-config          print the resolved composition and exit',
     '  --session <id>         resume or name a session; enables JSONL persistence',
     '  --session-dir <dir>    session directory for --session (default .local/sessions)',
     '  -h, --help             show this help',
@@ -110,6 +121,70 @@ function loadEnvFile(path: string): void {
     }
     process.env[key] = value
   }
+}
+
+const PRESETS_DIR = 'presets'
+
+/** 列出 `presets/` 下可用的预设名（文件名去扩展名）。 */
+function listPresets(): string[] {
+  const dir = resolve(packageRoot, PRESETS_DIR)
+  if (!existsSync(dir)) return []
+  return readdirSync(dir)
+    .filter((name) => name.endsWith('.yml') || name.endsWith('.yaml'))
+    .map((name) => name.replace(/\.ya?ml$/, ''))
+    .sort()
+}
+
+/**
+ * 把 `--preset` 的值解析成组合文件。
+ *
+ * - `standard`（或缺省）：默认 bundle（`cordis.patch.yml`），保持单一事实来源，
+ *   不复制一份 21 条的副本
+ * - 其他名字：优先 `presets/<name>.yml`，所以新增预设只需丢文件，不用改代码
+ * - 带路径分隔符或以 `.yml` 结尾：当作相对 CWD 的文件路径（逃生口）
+ */
+function resolvePreset(name: string): { path: string; label: string } {
+  if (name === 'standard') return { path: resolve(packageRoot, bundlePath()), label: 'standard（默认组合）' }
+  const candidate = resolve(packageRoot, PRESETS_DIR, `${name}.yml`)
+  if (!name.includes('/') && existsSync(candidate)) return { path: candidate, label: `${PRESETS_DIR}/${name}.yml` }
+  const asPath = resolve(process.cwd(), name)
+  if (existsSync(asPath)) return { path: asPath, label: name }
+  const available = ['standard', ...listPresets()].join(', ')
+  throw new Error(`未知预设 "${name}"；可选：${available}，或传一个 YAML 文件路径`)
+}
+
+function bundlePath(): string {
+  const declared = packageJson.dshMini?.bundle?.patch
+  if (!declared) throw new Error('package.json is missing dshMini.bundle.patch')
+  return declared
+}
+
+/** 打印装配结果：来源文件 + 每个插件的 id / name / config 键。 */
+function dumpConfig(source: { label: string; rows: unknown[] }, extra: { label: string; rows: unknown[] }[]): string {
+  const lines = [`组合来源  ${source.label}`]
+  const count = source.rows.reduce<number>((sum, row) => {
+    const insert = (row as { insert?: unknown }).insert
+    return sum + (Array.isArray(insert) ? insert.length : 0)
+  }, 0)
+  lines.push(`插件      ${count}`)
+  const render = (rows: unknown[], indent: string) => {
+    for (const row of rows) {
+      const insert = (row as { insert?: unknown }).insert
+      if (!Array.isArray(insert)) continue
+      for (const entry of insert) {
+        const item = entry as { id?: string; name?: string; config?: Record<string, unknown> }
+        const configKeys = item.config ? Object.keys(item.config).join(', ') : ''
+        lines.push(`${indent}${(item.id ?? '?').padEnd(20)}${item.name ?? '?'}${configKeys ? `  [${configKeys}]` : ''}`)
+      }
+    }
+  }
+  render(source.rows, '  ')
+  for (const layer of extra) {
+    if (!layer.rows.length) continue
+    lines.push(`叠加      ${layer.label}`)
+    render(layer.rows, '  ')
+  }
+  return `${lines.join('\n')}\n`
 }
 
 function readPatchRows(path: string): unknown[] {
@@ -225,17 +300,22 @@ async function main(): Promise<number> {
 
   loadEnvFile(resolve(process.cwd(), '.env'))
 
-  const bundlePath = packageJson.dshMini?.bundle?.patch
-  if (!bundlePath) throw new Error('package.json is missing dshMini.bundle.patch')
+  const preset = args.preset ? resolvePreset(args.preset) : { path: resolve(packageRoot, bundlePath()), label: 'standard（默认组合）' }
+  const baseRows = readPatchRows(preset.path)
+  const patchRows = args.patch ? readPatchRows(resolve(process.cwd(), args.patch)) : []
+
+  if (args.dumpConfig) {
+    const layers = args.patch ? [{ label: args.patch, rows: patchRows }] : []
+    process.stdout.write(dumpConfig({ label: preset.label, rows: baseRows }, layers))
+    return 0
+  }
 
   const ctx = await mount()
-  const bundleRows = readPatchRows(resolve(packageRoot, bundlePath))
-  const patchRows = args.patch ? readPatchRows(resolve(process.cwd(), args.patch)) : []
-  await insertRows(ctx, bundleRows, bundlePath)
+  await insertRows(ctx, baseRows, preset.path)
   if (args.patch) await insertRows(ctx, patchRows, args.patch)
   if (
     args.session &&
-    !patchEntryNames([...bundleRows, ...patchRows]).some((name) => name.endsWith('/session-jsonl'))
+    !patchEntryNames([...baseRows, ...patchRows]).some((name) => name.endsWith('/session-jsonl'))
   ) {
     await insertRows(
       ctx,

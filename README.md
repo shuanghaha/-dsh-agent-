@@ -79,6 +79,7 @@ docs/                       — 设计文档（[使用文档](docs/usage.md) · 
 .local/                     — 本机工具（gitignored）
 lib/                        — tsc 构建产物（gitignored）
 cordis.patch.yml            — 21 个插件入口的默认组合
+presets/                    — 组合预设（minimal.yml；standard 复用上面的默认组合）
 AGENTS.md                   — 协作/实现约束（CLAUDE.md 是它的 symlink）
 ```
 
@@ -137,6 +138,8 @@ pnpm dsh-mini --session work "hello"  # 持久化到 .local/sessions，可用同
 pnpm dsh-mini                         # TTY 下进入 REPL；管道输入时读 stdin
 node --import tsx --test tests/cli.spec.ts
 ```
+
+`--preset <名字>` 换一套组合：`standard`（默认）或 `presets/` 下的文件；`--dump-config` 打印实际装配的插件清单。详见[使用文档](docs/usage.md#7-预设换一套工具箱)。
 
 `--session <id>` 会把该次运行挂到 `<id>` 上：目录里已有同名会话时先重放历史，
 否则新建；`--session-dir` 可改写默认的 `.local/sessions`。若自定义 patch 已经

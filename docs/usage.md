@@ -154,7 +154,57 @@ dsh doctor                         # 环境诊断：key / 网络 / 目录 / 插�
 
 ---
 
-## 7. 常见问题
+## 7. 预设：换一套工具箱
+
+一个预设 = **一份组合清单**（Cordis 的 `insert` 补丁），决定这次会话装哪些插件、
+Agent 手里有哪些工具。切换预设不改一行代码。
+
+```bash
+dsh --preset minimal                  # 只留 read / write / edit
+dsh --preset standard                 # 默认组合（= 根目录 cordis.patch.yml）
+dsh --preset ./my.yml                 # 任意文件
+dsh --preset minimal --dump-config    # 只打印装配结果，不启动
+```
+
+| 预设 | 装了的工具 | 适合 |
+| --- | --- | --- |
+| `standard`（默认） | read / write / edit / web_search / web_fetch / task / crawl_seed | 日常 |
+| `minimal` | read / write / edit | 离线、跑基准、排查"工具太多导致选错" |
+
+`--dump-config` 会打印真正装上的插件清单（含每个插件的 config 键），排查"为什么这个工具没出现"最直接：
+
+```text
+组合来源  presets/minimal.yml
+插件      10
+  tool-fs             dsh-mini/tool-fs  [read, write, edit, readMaxBytes, readMaxLines]
+```
+
+### 关系图
+
+```mermaid
+flowchart LR
+  cli["dsh --preset minimal"] --> resolve{解析预设}
+  resolve -->|"standard 或缺省"| base["cordis.patch.yml<br/>21 个插件"]
+  resolve -->|"其他名字"| dir["presets/NAME.yml"]
+  resolve -->|"含路径"| file["自定义 .yml"]
+  base --> loader["Cordis loader<br/>按 inject 依赖顺序装配"]
+  dir --> loader
+  file --> loader
+  patch["--patch extra.yml"] -.->|"叠加：追加/覆盖单个条目"| loader
+  loader --> core["core：agent / agent-loop / session / tools"]
+  loader --> plugins["工具插件：tool-fs / tool-web / tool-task / tool-crawl"]
+  plugins --> registry["ctx.tools 注册表"]
+  registry --> tui["TUI 工具行<br/>name + 参数 · 条数 · 耗时"]
+```
+
+- `--preset` 是**替换**基座（minimal 不继承 standard 的任何插件）
+- `--patch` 是**叠加**覆盖，顺序固定为「先铺预设，再盖 patch」
+- 新增预设：丢一个 `presets/<名字>.yml` 就行，`--preset` 会自动找到它（格式见 [presets/README.md](../presets/README.md)）
+- 会话一旦开始对话就不要再换预设：历史里的工具调用在新工具集下无法解释
+
+---
+
+## 8. 常见问题
 
 **打字没反应？**
 确认窗口高度 ≥ 20 行、且当前焦点在终端。若 `dsh` 在管道/CI 里运行（stdin 不是 TTY），会走 one-shot 分支而不是 TUI，用 `-p` 显式传 prompt。
@@ -173,7 +223,7 @@ dsh doctor                         # 环境诊断：key / 网络 / 目录 / 插�
 
 ---
 
-## 8. 已知限制
+## 9. 已知限制
 
 - `/expand` 只能展开**最近一轮**的工具详情（多轮回溯尚未做）。
 - 输入框没有 placeholder（`Editor` 组件不提供该 API），空态用引导行代偿。

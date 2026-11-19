@@ -19,14 +19,14 @@ cli/bin.ts（入口）── REPL 模式 ──▶ src/app/index.ts（TUI 壳）
 
 **核心契约**：`core → app` 禁止（AGENTS.md 第 6 条）——agent-loop 只产出 `AgentEvent`，渲染是订阅者的决定。因此 TUI 是纯消费者：core 零改动，业务工具（crawl/task/web…）以事件形态自动进入界面。
 
-### 1.2 模块划分（5 文件，自研 ~340 行）
+### 1.2 模块划分（5 文件，自研 ~692 行）
 
 | 文件 | 职责 | 关键导出 |
 | --- | --- | ---|
-| `index.ts` | TUI 主循环：装配 pi-tui、布局根、Editor 提交、全局按键、退出 | `startTui(ctx, options)` |
+| `index.ts` | TUI 主循环：装配 pi-tui、配色探测、布局根、Editor 提交、全局按键、退出 | `startTui(ctx, options)` |
 | `mapping.ts` | **AgentEvent → 组件映射**（一个 turn 的渲染状态机） | `TurnRenderer`、`markdownTheme`、`summarizeJson` |
 | `replay.ts` | 历史回放：`session.events` → 静态组件序列 | `replaySession()` |
-| `theme.ts` | 9 个语义色位 + 三级降级（Truecolor→256→16）+ 工具条背景 | `themeFns()`、`COLORS`、`toolRow()` |
+| `theme.ts` | 暗/亮两套色板 + 背景亮度判定 + 三级降级（Truecolor→256→16）+ 折叠条样式 | `themeFns()`、`PALETTES`、`schemeForBackground()`、`schemeFromEnv()` |
 | `brand.ts` | DSH 像素字 logo（19×5 位图 → 全块字符）+ 头部三行信息 | `headerLines()`、`bitmapToBlocks()` |
 
 外部依赖仅 **pi-tui 一个**（`@earendil-works/pi-tui@1.5.2`，MIT，Claude Code v2 同款渲染层）。
@@ -94,12 +94,29 @@ Ctrl+O ─▶ 展开最近一条（详情 Text 插入 transcript；再按收起 
 - Ctrl+C（turn 中）→ `controller.abort()` → agent-loop 产出 `turn-end(reason: 'aborted')` → 打印 `● (cancelled)` → Editor 恢复
 - Ctrl+D / `/exit` → `ctx.sessions.flush()` → `tui.stop()`（AltScreen 恢复主缓冲）→ 进程退出
 
+### 3.6 配色自适应（暗 / 亮）
+
+组件在构造时就把 ANSI 烘焙进字符串，所以配色必须**先定后建**。`startTui` 的时序因此是：
+
+```text
+tui.start()                      // 进 AltScreen，开始接收输入
+  → queryTerminalColors(100ms)   // OSC 11 取终端默认背景
+  → schemeForBackground(bg)      // 相对亮度 > 0.179 → light，否则 dark
+  → themeFns(scheme)             // 取该色板的 9 个前景色函数
+  → 建 header / replay / Editor / dock
+```
+
+- 兜底顺序：`DSH_THEME` 环境变量 → 探测结果 → 暗底
+- 探测失败（不回 OSC 11、tmux 未透传、重定向）不阻塞启动，100ms 后按暗底继续
+- 色值只存在于 `theme.ts`；`mapping` / `replay` 通过 `fns.toolRow()` 与 `fns.palette` 取背景色，不再 import 常量
+- 运行时切换主题需重建组件（颜色已烘焙），本版不做
+
 ## 4. 扩展点（预留）
 
 | 方向 | 路径 |
 | --- | ---|
 | 新事件类型（如 diff 预览） | `mapping.ts` 加一个分支 + 组件 |
-| 亮色主题 | `theme.ts` 换色值 |
+| 亮色主题 | 已实现（`theme.ts` 双色板 + OSC 11 探测）；运行时切换需重建组件 |
 | 全屏切换回追加式 | `TuiAltScreen` → `TuiMainScreen`（渲染器已隔离） |
 | 图片内联（视频帧） | pi-tui `Image` 组件（Kitty/iTerm2 协议终端） |
 | token/费用实时显示 | 需先在 `core/llm` 契约透传 usage（v2） |
@@ -109,5 +126,6 @@ Ctrl+O ─▶ 展开最近一条（详情 Text 插入 transcript；再按收起 
 | 测试 | 覆盖 |
 | --- | ---|
 | `tests/app.spec.ts` | 位图尺寸/形状、全块渲染字符集、参数摘要截断 |
+| `tests/theme.spec.ts` | 背景→色板判定、`DSH_THEME` 覆盖、两套色板对比度下限（G1） |
 | pty 冒烟 | `script -qec "timeout 4 node bin.ts --session smoke"`——4 秒不崩（exit 124） |
 | 交互验证 | 真机 TTY 手测（流式/折叠/取消/回放） |

@@ -1,24 +1,70 @@
 /**
- * TUI 主题：9 个语义色位，Truecolor → 256 → 16 自动降级（pi-tui 颜色系统）。
+ * TUI 主题：暗 / 亮两套色板，跟随终端默认背景；配色随 Truecolor → 256 → 16 自动降级。
+ *
+ * 组件在构造时就把 ANSI 序列烘焙进字符串，所以配色必须在建组件**之前**定好——
+ * 探测时机见 `startTui`。色值与对比度依据见 docs/tui.md 5.1。
  *
  * @module dsh-mini/app
  */
 
-import { getTerminalColorMode, parseColor, styleText, type TerminalColorMode } from '@earendil-works/pi-tui'
+import {
+  getTerminalColorMode,
+  parseColor,
+  styleText,
+  type RgbColor,
+  type TerminalColorMode,
+} from '@earendil-works/pi-tui'
 
-export const COLORS = {
+export type ColorScheme = 'dark' | 'light'
+
+/** 一套主题的全部取值；十六进制值与其对比度下限由 tests/theme.spec.ts 锁定。 */
+export interface Palette {
+  text: string
+  dim: string
+  faint: string
+  orange: string
+  blue: string
+  yellow: string
+  red: string
+  green: string
+  line: string
+  /** 工具折叠条 / 展开详情的底色。 */
+  surface: string
+  /** 失败态折叠条的底色。 */
+  surfaceDanger: string
+}
+
+const DARK: Palette = {
   text: '#d4d4d4',
   dim: '#8a8a8a',
-  faint: '#5a5a5a',
+  faint: '#6b6b6b',
   orange: '#d97757',
   blue: '#7fb8ff',
   yellow: '#d4a72c',
   red: '#e5534b',
   green: '#28c840',
-  line: '#2a2a28',
-} as const
+  line: '#33332f',
+  surface: '#232320',
+  surfaceDanger: '#2a1f1f',
+}
 
-export type ThemeFns = {
+const LIGHT: Palette = {
+  text: '#2b2b2b',
+  dim: '#5c5c5c',
+  faint: '#8a8a8a',
+  orange: '#b0522f',
+  blue: '#3570bd',
+  yellow: '#8a6410',
+  red: '#b3261e',
+  green: '#1f7a2e',
+  line: '#d8d4c8',
+  surface: '#ece7da',
+  surfaceDanger: '#f6e3e0',
+}
+
+export const PALETTES: Record<ColorScheme, Palette> = { dark: DARK, light: LIGHT }
+
+export interface ThemeFns {
   text: (s: string) => string
   dim: (s: string) => string
   faint: (s: string) => string
@@ -29,28 +75,56 @@ export type ThemeFns = {
   green: (s: string) => string
   /** 行级分隔线 */
   line: (s: string) => string
+  /** 当前色板，供需要背景色或组合样式的组件读取。 */
+  palette: Palette
+  /** 工具折叠条的整行样式：正常态用 surface，失败态用 surfaceDanger + 红字。 */
+  toolRow: (text: string, failed: boolean) => string
 }
 
-export function themeFns(): ThemeFns {
+/** sRGB 相对亮度（WCAG 2.1）。 */
+function luminance({ r, g, b }: RgbColor): number {
+  const channel = (value: number): number => {
+    const v = value / 255
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+}
+
+/**
+ * 由终端默认背景选色板。阈值 0.179 是「黑字 / 白字对比度相等」的交点：
+ * 高于它用深色文字更清楚，低于它用浅色文字更清楚。
+ *
+ * 拿不到背景（终端不回 OSC 11、tmux 未透传、重定向）时按暗底兜底。
+ */
+export function schemeForBackground(background: RgbColor | undefined): ColorScheme {
+  if (!background) return 'dark'
+  return luminance(background) > 0.179 ? 'light' : 'dark'
+}
+
+/** `DSH_THEME=dark|light` 强制指定，优先于探测（探测失败时的逃生口）。 */
+export function schemeFromEnv(value: string | undefined = process.env.DSH_THEME): ColorScheme | undefined {
+  return value === 'dark' || value === 'light' ? value : undefined
+}
+
+export function themeFns(scheme: ColorScheme = 'dark'): ThemeFns {
+  const palette = PALETTES[scheme]
   let cached: TerminalColorMode | null = null
   const mode = (): TerminalColorMode => (cached ??= getTerminalColorMode())
   const fg = (hex: string) => (s: string) => styleText(s, { fg: parseColor(hex) }, mode())
   return {
-    text: fg(COLORS.text),
-    dim: fg(COLORS.dim),
-    faint: fg(COLORS.faint),
-    orange: fg(COLORS.orange),
-    blue: fg(COLORS.blue),
-    yellow: fg(COLORS.yellow),
-    red: fg(COLORS.red),
-    green: fg(COLORS.green),
-    line: fg(COLORS.line),
+    palette,
+    text: fg(palette.text),
+    dim: fg(palette.dim),
+    faint: fg(palette.faint),
+    orange: fg(palette.orange),
+    blue: fg(palette.blue),
+    yellow: fg(palette.yellow),
+    red: fg(palette.red),
+    green: fg(palette.green),
+    line: fg(palette.line),
+    toolRow(text: string, failed: boolean): string {
+      const bg = failed ? palette.surfaceDanger : palette.surface
+      return styleText(text, { fg: parseColor(failed ? palette.red : palette.text), bg: parseColor(bg) }, mode())
+    },
   }
-}
-
-/** 工具折叠条背景条（含前景），失败态用红底红字。 */
-export function toolRow(text: string, failed: boolean): string {
-  const bg = failed ? '#2a1f1f' : '#232320'
-  const fgHex = failed ? COLORS.red : COLORS.text
-  return styleText(text, { fg: parseColor(fgHex), bg: parseColor(bg) }, getTerminalColorMode())
 }

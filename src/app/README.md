@@ -1,108 +1,125 @@
 # app — TUI 对话界面
 
-> 状态：**规划中**（设计稿已定稿：[docs/tui.md](../../docs/tui.md) v3.0；实现里程碑 T0–T3 待开工）
-> 视觉基准：Claude Code CLI 实拍（用户截图）· 实现载体：pi-tui（`@earendil-works/pi-tui`）
+> 状态：**设计 v4.0 定稿；P1（双主题）已实现，P2–P5 待开工**
+> 设计规范：[docs/tui.md](../../docs/tui.md)　实现载体：pi-tui（`@earendil-works/pi-tui@1.5.2`）
 
-## 本次任务的目标与内容（2026-11-16 TUI 设计与实现）
+## 文件职责
 
-**目标**：把 dsh-mini 的 REPL 升级为 Claude Code 风格的终端对话界面——简洁清爽、柔和配色、圆角元素、清晰视觉层次；**功能保持不变**（全部工具/子代理/会话/取消原样可用），core 域零改动。
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `index.ts` | 239 | TUI 主循环：装配 pi-tui、配色探测、布局根、Editor 提交、全局按键、退出 |
+| `mapping.ts` | 224 | AgentEvent → 组件映射：Loader / Markdown 流式 / 工具折叠条状态机 / 统计行 |
+| `theme.ts` | 130 | 暗、亮两套色板；终端背景亮度判定；三级颜色降级；折叠条整行样式 |
+| `brand.ts` | 64 | DSH 像素位图与头部三行信息 |
+| `replay.ts` | 35 | 历史回放：session 事件 → 静态组件序列 |
 
-**内容**：
+行数为 2026-11-19 实测值，改动后请同步（AGENTS.md 文档约定）。
 
-| 阶段 | 内容 | 状态 |
-| --- | --- | ---|
-| 设计 | 基准切换（Claude Code CLI 实拍）、布局/组件/交互/配色规范、8 条决策记录 | ✅ `docs/tui.md` v3.0 定稿 |
-| T0 | Node 22.14→22.19+、安装 pi-tui、品牌头部块（DSH 像素字）+ Editor 回显 | ⬜ |
-| T1 | 事件映射：Loader → Markdown 流式、工具折叠条（Ctrl+O 展开） | ⬜ |
-| T2 | 底部状态行（● 档位/耗时/命令词）、模式提示行（黄色）、通知行 | ⬜ |
-| T3 | 会话回放、Ctrl+C 中断、`/help`、全按键矩阵 | ⬜ |
-
-**已定稿的关键设计**（详见 tui.md）：
-
-- logo：**DSH 像素字**（19×5 位图，浅蓝 `#7fb8ff`，`▀▄█` 半块渲染，无 `✳`）
-- 消息：用户 `>` 前缀全宽左对齐（无框）、助手 `●` 橙 bullet + Markdown、工具灰底折叠条（Ctrl+O 展开）
-- 底部：状态行（`●` 档位/费用/耗时 + 命令词）→ 输入线（`> `，无框）→ 黄色模式提示行（`▶▶`）
-
-## 架构关系
-
-### app 在项目中的位置
-
-```
-cli（入口壳）──分发──▶ app（TUI 交互壳）──────▶ core（agent/agent-loop/session/tools/system-prompt）
-   │                        │                          │
-   ├─ one-shot / stdin ─────┘（不经 TUI）               ├─▶ llm（deepseek）
-   │                                                    ├─▶ fs（local）
-   └─ --json / --mode                                   ├─▶ web（deepseek/tavily/fetch-http）
-                                                        └─▶ crawl（pypi/npm/github/model）
-```
-
-- `app` 是与 `cli` 平级的**交互壳层域**：`cli/bin.ts` 在 REPL 模式下分发到 `app`；one-shot、stdin 管道、`--json` 模式不经 TUI
-- `app` 通过 `ctx.agents.run()` 的 **`AgentEvent` 流**驱动渲染——`core` 域零改动，业务能力（crawl/task/web 等）以工具形态原样可用
-
-### 依赖关系
-
-| 方向 | 形式 | 引用 |
-| --- | --- | ---|
-| `app → core` | inject `agents` / `sessions` / `tools` / `systemPrompt` | 创建句柄、读事件、取摘要（**新增白名单**，见 AGENTS.md 第 6 条） |
-| `app → pi-tui`（外部） | 代码 | `TuiMainScreen`、`Loader`、`Editor`、`Markdown`、`Container`、`matchesKey` |
-| `core → app` | ❌ 禁止 | core 不知道界面的存在 |
-
-## 模块关系图
-
-### 整体数据流
-
-```mermaid
-flowchart LR
-  user["用户按键/输入"] --> editor["Editor 组件<br/>（pi-tui）"]
-  editor -->|onSubmit| loop["ctx.agents.run()<br/>agent-loop（core）"]
-  loop -->|text-delta| md["Markdown 组件<br/>（流式追加）"]
-  loop -->|tool-call / tool-result| toolrow["工具折叠条<br/>Container + Loader"]
-  loop -->|turn-end| status["状态行 + Loader 移除"]
-  md --- status
-  subgraph core ["core 域（零改动）"]
-    loop
-    sess["sessions（事件日志）"]
-    prompt["systemPrompt"]
-  end
-  loop --> sess
-```
-
-### app 内部文件
+## 模块内关系图
 
 ```mermaid
 flowchart TD
-  index["index.ts<br/>主循环：装配 pi-tui、事件映射、按键"]
+  index["index.ts<br/>主循环：装配、配色探测、按键"]
   mapping["mapping.ts<br/>AgentEvent → 组件映射（状态机）"]
-  replay["replay.ts<br/>deriveMessages → 静态组件序列"]
-  theme["theme.ts<br/>9 个语义色位 + 三级降级"]
-  brand["brand.ts<br/>DSH 像素位图 + 半块渲染"]
+  replay["replay.ts<br/>session 事件 → 静态组件"]
+  theme["theme.ts<br/>暗/亮色板 + 探测"]
+  brand["brand.ts<br/>位图与头部信息"]
 
   index --> mapping
   index --> replay
   index --> brand
-  mapping --> theme
   index --> theme
+  mapping --> theme
+  replay --> theme
 ```
 
-## 使用文档
+一个 turn 的数据流（`app` 只是订阅者）：
 
-### 启动
+```mermaid
+flowchart LR
+  user["用户按键"] --> editor["Editor（pi-tui）"]
+  editor -->|onSubmit| loop["ctx.agents.run()<br/>agent-loop（core）"]
+  loop -->|text-delta| md["Markdown 流式"]
+  loop -->|tool-call / tool-result| row["工具折叠条"]
+  loop -->|turn-end| dock["状态行"]
+  subgraph core ["core 域（零改动）"]
+    loop
+    sess["sessions"]
+  end
+  loop --> sess
+```
+
+## 对外依赖
+
+**上游（本模块依赖）**
+
+| 对象 | 形式 | 引用 |
+| --- | --- | --- |
+| `core/agent` | type-only | `AgentHandle` |
+| `core/session` | type-only | `Session`（回放） |
+| `llm/llm` | type-only | `LlmUsage`（统计行） |
+| `@earendil-works/pi-tui` | 运行时 | `ProcessTerminal`、`TuiAltScreen`、`Editor`、`Markdown`、`Loader`、`Text`、`Container`、`ScrollView`、`VStack`、`matchesKey`、`styleText`、`parseColor`、`getTerminalColorMode` |
+
+`app` 只依赖 `core` 的**类型**与 `ctx` 上的服务方法，不 import 任何 core 实现；`core → app` 是禁止方向（AGENTS.md 第 6 条）。
+
+**下游（依赖本模块）**
+
+| 对象 | 形式 |
+| --- | --- |
+| `cli/bin.ts` | 动态 import `startTui()`，仅在 REPL（TTY）模式 |
+
+`app` 不在 `package.json` 的 `exports` 里——它不是可被外部引用的插件，只是 cli 的内部分支。
+
+## 职责
+
+- 把 `ctx.agents.run()` 产出的 `AgentEvent` 流渲染成终端界面（流式文本、工具条、状态行）
+- 终端能力适配：配色探测、颜色模式降级、布局根（视口 / 追加式兜底）
+- 输入交互：Editor 提交、全局按键（中断、展开、退出）、会话回放
+- 退出前 `ctx.sessions.flush()`
+
+## 不负责
+
+- 不产生任何模型请求、不解析工具参数、不写 session 事件——渲染层只读事件
+- 不定义插件组合（组合是 `cordis.patch.yml`）
+- 不做 one-shot / stdin / `--json` 输出（这些在 `cli/bin.ts` 直接处理，不经 TUI）
+
+## 契约
+
+- `startTui(ctx, options)` 阻塞至用户退出，返回退出码；`options` 提供 agent、会话名、model、version、cwd
+- **配色时序**：`tui.start()` → `queryTerminalColors(100ms)` → `themeFns(scheme)` → 建组件。顺序不可交换——组件构造时就把 ANSI 烘焙进字符串
+- **配色兜底**：`DSH_THEME=dark|light` → 终端背景探测 → 暗底
+- **core 零改动**：渲染需要的新数据必须先扩展 core 契约再消费（usage 已按此链路打通）
+- 颜色只存在于 `theme.ts`；其余文件通过 `ThemeFns` 取色，不出现色值字面量
+
+实现状态（详见 [tui.md §11.1](../../docs/tui.md)）：
+
+| 批次 | 内容 | 状态 |
+| --- | --- | --- |
+| P1 | 双主题色板 + 背景探测 | ✅ 已实现 |
+| P2 | header 1 行 + dock 压到 3 行 + 去重复快捷键行 | ⬜ |
+| P3 | 空态（品牌 + 引导） | ⬜ |
+| P4 | 宽度 4 档 / 高度 3 档断点 | ⬜ |
+| P5 | 组件状态补全（busy / expanded / truncated / 错误三段式） | ⬜ |
+
+## 使用示例
 
 ```bash
-pnpm link --global                    # 首次：把 bin/dsh.js 链接为全局 dsh 命令（之后任意目录可用）
+pnpm link --global                    # 首次：把 bin/dsh.js 链接为全局 dsh 命令
 dsh                                   # TUI 交互对话
 dsh --session work                    # 续聊（回放历史）
-dsh doctor                            # 交互式环境诊断（keys/网络/目录/插件域 + 修复指引）
+dsh doctor                            # 交互式环境诊断（keys/网络/目录/插件域）
 dsh -p "查 requests 依赖树"           # one-shot（不经 TUI）
+
+DSH_THEME=light dsh                   # 强制亮色板（探测失败时的逃生口）
 
 # 未做全局链接时的等价形式：
 node --import tsx/esm src/cli/bin.ts --session work
 ```
 
-### 按键
+按键：
 
 | 按键 | 输入态 | turn 进行中 |
-| --- | --- | ---|
+| --- | --- | --- |
 | Enter | 发送 | — |
 | Shift/Alt+Enter | 换行 | — |
 | ↑/↓ | 历史 / 多行移动 | — |
@@ -112,24 +129,26 @@ node --import tsx/esm src/cli/bin.ts --session work
 | Ctrl+D | 退出 | abort 后退出 |
 | `/help` | 列出全部按键与命令 | — |
 
-### 典型会话
+目标形态（P2 完成后；当前实现仍是 v3.1 布局）：
 
 ```text
-[DSH] dsh-mini v1.0.0        deepseek-v4-flash · session: work
-                             ~/deepseekharness_demo01
-⚠ session replayed · 14 messages loaded
+▍dsh v0.1.0                          deepseek-v4-flash · session: work
+
 > 查 requests 的依赖树 depth 1，告我哪些包 license 冲突
-▓ crawl_seed {"seed":["requests"],"depth":1} (ctrl+o to expand)
+▓ crawl_seed {"seed":["requests"],"depth":1}  1.8s  ctrl+o
 ● requests 树共 5 个节点，双源核验 100%，发现 3 处 license 冲突……
-● full  $0.08  12s           tools sessions replay [/help]
-> _
-▶▶ tools auto · esc interrupt · ctrl+o expand
+
+● idle  1 turns · 1 tools              tools sessions
+> ▏
+▶ esc 清空 · ctrl+o 展开 · /help 命令
 ```
 
 ## 注意事项
 
-- **core 域零改动**是硬约束：渲染层若需要新数据（如 token usage），必须先扩展契约再消费（v2）
-- pi-tui 要求 Node ≥ 22.19；`.local/bin/node` 升级是 T0 第一步
-- `@earendil-works/pi-tui` pin 精确版本（该库迭代活跃，fork 众多，认准官方线）
+- **配色必须探测后再建组件**：`themeFns()` 默认暗底，直接调用会让亮底终端整体发灰（v3.1 的实际问题）
+- pi-tui 要求 Node ≥ 22.19；`.local/bin/node` 需相应版本
+- `@earendil-works/pi-tui` pin 精确版本（该库迭代活跃、fork 众多，认准官方线）
+- `Editor` 自绘上下两条细线（各占 1 行），P2 压 dock 预算时必须计入
 - 工具折叠条数据来自 session 事件，**不重复请求**；完整原始数据在 `.local/crawl/*.jsonl`
-- 子代理（task）在各自 session 中运行，本轮不嵌套渲染 TUI——摘要回主界面（与 CLI 行为一致）
+- 子代理（task）在各自 session 中运行，本轮不嵌套渲染 TUI——摘要回主界面
+- 运行时切换主题需要重建组件（颜色已烘焙），本版不做

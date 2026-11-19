@@ -23,7 +23,7 @@ import {
 import type { TUI } from '@earendil-works/pi-tui'
 import type { Context } from 'cordis'
 import type { AgentHandle } from '../core/agent/index.ts'
-import { themeFns, type ThemeFns } from './theme.ts'
+import { schemeForBackground, schemeFromEnv, themeFns, type ColorScheme, type ThemeFns } from './theme.ts'
 import { headerLines } from './brand.ts'
 import { TurnRenderer } from './mapping.ts'
 import { replaySession } from './replay.ts'
@@ -42,9 +42,15 @@ export interface StartTuiOptions {
  * 启动 TUI（AltScreen：消息区滚动 + 输入区吸底）。阻塞至用户退出；返回退出码。
  */
 export async function startTui(ctx: Context, options: StartTuiOptions): Promise<number> {
-  const fns = themeFns()
   const terminal = new ProcessTerminal()
   const tui: TUI = new TuiAltScreen(terminal)
+
+  // 组件构造时就把 ANSI 烘焙进字符串，所以必须先 start（才能收到 OSC 11 回复）再探测配色，
+  // 最后才建组件。探测失败（终端不回 OSC 11）落回暗底，DSH_THEME 可强制覆盖。
+  tui.start()
+  const { background } = await tui.queryTerminalColors({ timeoutMs: 100 })
+  const scheme: ColorScheme = schemeFromEnv() ?? schemeForBackground(background)
+  const fns = themeFns(scheme)
 
   const sessionName = options.sessionName || 'default'
   const model = options.model ?? 'deepseek-v4-flash'
@@ -212,7 +218,6 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
     resolver?.(code)
   }
 
-  tui.start()
   const code = await done
   return code
 }
@@ -220,9 +225,9 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
 /** Claude Code 风格 Editor 主题（必填 2 项 + selectList 5 项恒等函数）。 */
 function editorTheme(fns: ThemeFns): Record<string, unknown> {
   const mode = getTerminalColorMode()
-  const faint = (s: string) => styleText(s, { fg: parseColor('#5a5a5a') }, mode)
+  const faint = (s: string) => styleText(s, { fg: parseColor(fns.palette.faint) }, mode)
   return {
-    borderColor: (s: string) => styleText(s, { fg: parseColor('#3a3a38') }, mode),
+    borderColor: (s: string) => styleText(s, { fg: parseColor(fns.palette.line) }, mode),
     selectList: {
       selectedPrefix: fns.orange,
       selectedText: fns.text,

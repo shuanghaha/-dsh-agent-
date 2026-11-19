@@ -1,6 +1,8 @@
 /**
  * AgentEvent → pi-tui 组件的映射：Thinking Loader → Markdown 流式 → 工具折叠条。
  *
+ * 所有颜色都经 `ThemeFns` 取，模块内不持有色值——暗/亮色板切换只改 theme.ts。
+ *
  * @module dsh-mini/app
  */
 
@@ -8,7 +10,6 @@ import { Loader, Markdown, Text, styleText, parseColor, getTerminalColorMode } f
 import type { TUI, Container } from '@earendil-works/pi-tui'
 import type { LlmUsage } from '../llm/llm/types.ts'
 import type { ThemeFns } from './theme.ts'
-import { COLORS, toolRow } from './theme.ts'
 
 const SUMMARY_MAX = 60
 const FLUSH_MS = 16
@@ -133,7 +134,7 @@ export class TurnRenderer {
   onToolCall(toolCallId: string, name: string, argsJson: string): void {
     this.closeSection()
     this.tools++
-    const row = new Text(toolRow(`▓ ${name} ${summarizeJson(argsJson)} (ctrl+o to expand)`, false))
+    const row = new Text(this.fns.toolRow(`▓ ${name} ${summarizeJson(argsJson)} (ctrl+o to expand)`, false))
     this.transcript.addChild(row)
     this.tui.requestRender()
     this.toolEntries.push({ id: toolCallId, name, row, detail: '', failed: false })
@@ -151,7 +152,7 @@ export class TurnRenderer {
     entry.detail = content
     entry.failed = isError
     if (isError) {
-      entry.row.setText(toolRow(`▓ ⚠ ${name} failed: ${content.split('\n')[0]!.slice(0, 80)} (ctrl+o)`, true))
+      entry.row.setText(this.fns.toolRow(`▓ ⚠ ${name} failed: ${content.split('\n')[0]!.slice(0, 80)} (ctrl+o)`, true))
     }
   }
 
@@ -185,7 +186,11 @@ export class TurnRenderer {
     const entry = [...this.toolEntries].reverse().find((item) => item.detail)
     if (!entry) return
     const component = new Text(
-      styleText(entry.detail, { fg: parseColor(COLORS.dim), bg: parseColor('#141413') }, getTerminalColorMode()),
+      styleText(
+        entry.detail,
+        { fg: parseColor(this.fns.palette.dim), bg: parseColor(this.fns.palette.surface) },
+        getTerminalColorMode(),
+      ),
     )
     if (this.statusLine) this.tui.removeChild(this.statusLine)
     this.transcript.addChild(component)

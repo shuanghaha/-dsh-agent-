@@ -1,16 +1,17 @@
 # app — TUI 对话界面
 
-> 状态：**设计 v4.0 定稿；P1（双主题）已实现，P2–P5 待开工**
+> 状态：**设计 v4.2；P1 / P2 / P2b 已实现（双主题、header + dock 收敛、斜杠命令），P3–P5 待开工**
 > 设计规范：[docs/tui.md](../../docs/tui.md)　实现载体：pi-tui（`@earendil-works/pi-tui@1.5.2`）
 
 ## 文件职责
 
 | 文件 | 行数 | 职责 |
 | --- | --- | --- |
-| `index.ts` | 239 | TUI 主循环：装配 pi-tui、配色探测、布局根、Editor 提交、全局按键、退出 |
-| `mapping.ts` | 224 | AgentEvent → 组件映射：Loader / Markdown 流式 / 工具折叠条状态机 / 统计行 |
+| `index.ts` | 278 | TUI 主循环：配色探测、布局根、命令分发、Editor 提交、终端信号、退出 |
+| `mapping.ts` | 233 | AgentEvent → 组件映射：Loader / Markdown 流式 / 工具折叠条状态机 / 详情展开 |
+| `commands.ts` | 160 | 斜杠命令注册表：解析、查找、`/help` 生成、8 条内置命令 |
 | `theme.ts` | 130 | 暗、亮两套色板；终端背景亮度判定；三级颜色降级；折叠条整行样式 |
-| `brand.ts` | 64 | DSH 像素位图与头部三行信息 |
+| `brand.ts` | 98 | 单行品牌头组件（`render(width)` 自适应）+ 空态像素位图 |
 | `replay.ts` | 35 | 历史回放：session 事件 → 静态组件序列 |
 
 行数为 2026-11-19 实测值，改动后请同步（AGENTS.md 文档约定）。
@@ -19,13 +20,15 @@
 
 ```mermaid
 flowchart TD
-  index["index.ts<br/>主循环：装配、配色探测、按键"]
+  index["index.ts<br/>主循环：装配、配色探测、命令分发"]
   mapping["mapping.ts<br/>AgentEvent → 组件映射（状态机）"]
+  commands["commands.ts<br/>斜杠命令注册表"]
   replay["replay.ts<br/>session 事件 → 静态组件"]
   theme["theme.ts<br/>暗/亮色板 + 探测"]
-  brand["brand.ts<br/>位图与头部信息"]
+  brand["brand.ts<br/>单行品牌头 + 位图"]
 
   index --> mapping
+  index --> commands
   index --> replay
   index --> brand
   index --> theme
@@ -74,7 +77,7 @@ flowchart LR
 
 - 把 `ctx.agents.run()` 产出的 `AgentEvent` 流渲染成终端界面（流式文本、工具条、状态行）
 - 终端能力适配：配色探测、颜色模式降级、布局根（视口 / 追加式兜底）
-- 输入交互：Editor 提交、全局按键（中断、展开、退出）、会话回放
+- 输入交互：斜杠命令分发、Editor 提交、终端信号（中断 / 退出）、会话回放
 - 退出前 `ctx.sessions.flush()`
 
 ## 不负责
@@ -82,12 +85,15 @@ flowchart LR
 - 不产生任何模型请求、不解析工具参数、不写 session 事件——渲染层只读事件
 - 不定义插件组合（组合是 `cordis.patch.yml`）
 - 不做 one-shot / stdin / `--json` 输出（这些在 `cli/bin.ts` 直接处理，不经 TUI）
+- 不实现业务能力：命令只是入口，真正的动作仍走 `ctx.agents.run()` 与既有工具
 
 ## 契约
 
 - `startTui(ctx, options)` 阻塞至用户退出，返回退出码；`options` 提供 agent、会话名、model、version、cwd
 - **配色时序**：`tui.start()` → `queryTerminalColors(100ms)` → `themeFns(scheme)` → 建组件。顺序不可交换——组件构造时就把 ANSI 烘焙进字符串
 - **配色兜底**：`DSH_THEME=dark|light` → 终端背景探测 → 暗底
+- **功能入口即命令**：所有可执行动作都是 `commands.ts` 里注册的一条命令；不设功能快捷键，`/help` 由注册表生成
+- **命令优先于模型**：提交内容若以 `/` 开头且能命中命令，就绝不发给模型；未知命令就地报错
 - **core 零改动**：渲染需要的新数据必须先扩展 core 契约再消费（usage 已按此链路打通）
 - 颜色只存在于 `theme.ts`；其余文件通过 `ThemeFns` 取色，不出现色值字面量
 
@@ -96,10 +102,11 @@ flowchart LR
 | 批次 | 内容 | 状态 |
 | --- | --- | --- |
 | P1 | 双主题色板 + 背景探测 | ✅ 已实现 |
-| P2 | header 1 行 + dock 压到 3 行 + 去重复快捷键行 | ⬜ |
+| P2 | header 1 行 + dock 去重（7→5 行）+ 删重复快捷键行 | ✅ 已实现（3 行目标受 `Editor` 边线限制，改记 D28） |
+| P2b | 斜杠命令体系（注册表 / 补全 / 8 条命令 / 未知命令拦截） | ✅ 已实现 |
 | P3 | 空态（品牌 + 引导） | ⬜ |
 | P4 | 宽度 4 档 / 高度 3 档断点 | ⬜ |
-| P5 | 组件状态补全（busy / expanded / truncated / 错误三段式） | ⬜ |
+| P5 | 组件状态补全（busy / truncated / 错误三段式） | ⬜ |
 
 ## 使用示例
 
@@ -116,39 +123,46 @@ DSH_THEME=light dsh                   # 强制亮色板（探测失败时的逃�
 node --import tsx/esm src/cli/bin.ts --session work
 ```
 
-按键：
+命令（输入 `/` 即弹候选）：
 
-| 按键 | 输入态 | turn 进行中 |
+| 命令 | 参数 | 作用 |
 | --- | --- | --- |
-| Enter | 发送 | — |
-| Shift/Alt+Enter | 换行 | — |
-| ↑/↓ | 历史 / 多行移动 | — |
-| Esc | 清空输入 | 中断当前 turn |
-| Ctrl+C | 清空；1s 内两次→退出 | abort |
-| Ctrl+O | — | 展开/收起最近折叠的工具条 |
-| Ctrl+D | 退出 | abort 后退出 |
-| `/help` | 列出全部按键与命令 | — |
+| `/help [命令]` | 可选 | 列出全部命令 |
+| `/exit`（别名 `/quit`） | — | 退出并落盘会话 |
+| `/clear` | — | 清屏并复位统计（不动会话历史） |
+| `/expand [序号]` | 1 = 最近 | 展开/收起工具详情 |
+| `/session` | — | 会话名与事件条数 |
+| `/model` | — | 当前模型 |
+| `/tools` | — | 已注册工具 |
+| `/theme` | — | 当前配色方案 |
 
-目标形态（P2 完成后；当前实现仍是 v3.1 布局）：
+终端信号（不是功能入口，无法用命令替代）：`Esc` 清空/中断、`Ctrl+C` 中断（空闲时连按两次退出）、`Ctrl+D` 退出。
+
+当前形态：
 
 ```text
-▍dsh v0.1.0                          deepseek-v4-flash · session: work
+▍dsh v0.1.0                          deepseek-v4-flash · work
+/root/deepseekharness_demo01  · /help 查看命令
 
 > 查 requests 的依赖树 depth 1，告我哪些包 license 冲突
-▓ crawl_seed {"seed":["requests"],"depth":1}  1.8s  ctrl+o
+▓ crawl_seed {"seed":["requests"],"depth":1}  1.8s  (/expand 查看)
 ● requests 树共 5 个节点，双源核验 100%，发现 3 处 license 冲突……
 
-● idle  1 turns · 1 tools              tools sessions
+● idle  1 turns · 1 tools
+────────────────────────────────────────────────────────────────
 > ▏
-▶ esc 清空 · ctrl+o 展开 · /help 命令
+────────────────────────────────────────────────────────────────
+▶ esc 清空/中断 · /help 命令 · ctrl+c 中断，两次退出
 ```
 
 ## 注意事项
 
 - **配色必须探测后再建组件**：`themeFns()` 默认暗底，直接调用会让亮底终端整体发灰（v3.1 的实际问题）
+- **加功能就加命令**：改 `commands.ts` 的 `createCommands()`，不要在 `onSubmit` 里加 `if`；`/help` 与补全菜单会一起生效
 - pi-tui 要求 Node ≥ 22.19；`.local/bin/node` 需相应版本
 - `@earendil-works/pi-tui` pin 精确版本（该库迭代活跃、fork 众多，认准官方线）
-- `Editor` 自绘上下两条细线（各占 1 行），P2 压 dock 预算时必须计入
+- `Editor` 自绘上下两条细线（各占 1 行），dock 的 5 行预算里必须计入
+- header 是 `Component`（`render(width)` 自适应），不要用 `terminal.columns` 烘焙——`ScrollView` 会预留边距，算出来的宽度会多 1 列导致折行
 - 工具折叠条数据来自 session 事件，**不重复请求**；完整原始数据在 `.local/crawl/*.jsonl`
 - 子代理（task）在各自 session 中运行，本轮不嵌套渲染 TUI——摘要回主界面
 - 运行时切换主题需要重建组件（颜色已烘焙），本版不做

@@ -2,6 +2,7 @@
  * AgentEvent → pi-tui 组件的映射：Thinking Loader → Markdown 流式 → 工具折叠条。
  *
  * 所有颜色都经 `ThemeFns` 取，模块内不持有色值——暗/亮色板切换只改 theme.ts。
+ * 工具详情由 `/expand` 驱动（不设快捷键），见 `expand()`。
  *
  * @module dsh-mini/app
  */
@@ -134,7 +135,7 @@ export class TurnRenderer {
   onToolCall(toolCallId: string, name: string, argsJson: string): void {
     this.closeSection()
     this.tools++
-    const row = new Text(this.fns.toolRow(`▓ ${name} ${summarizeJson(argsJson)} (ctrl+o to expand)`, false))
+    const row = new Text(this.fns.toolRow(`▓ ${name} ${summarizeJson(argsJson)}  (/expand 查看)`, false))
     this.transcript.addChild(row)
     this.tui.requestRender()
     this.toolEntries.push({ id: toolCallId, name, row, detail: '', failed: false })
@@ -152,7 +153,7 @@ export class TurnRenderer {
     entry.detail = content
     entry.failed = isError
     if (isError) {
-      entry.row.setText(this.fns.toolRow(`▓ ⚠ ${name} failed: ${content.split('\n')[0]!.slice(0, 80)} (ctrl+o)`, true))
+      entry.row.setText(this.fns.toolRow(`▓ ⚠ ${name} failed: ${content.split('\n')[0]!.slice(0, 80)}  (/expand)`, true))
     }
   }
 
@@ -170,10 +171,18 @@ export class TurnRenderer {
     return Date.now() - this.startedAt
   }
 
-  /** Ctrl+O：展开/收起最近一条折叠工具条。 */
-  toggleExpand(): void {
-    if (this.expandedDetail) {
-      this.tui.removeChild(this.expandedDetail.component)
+  /**
+   * 展开/收起第 n 条已返回结果的工具详情（从 1 数，1 = 最近）。
+   *
+   * 同一时刻只展开一条：换一条时先收起旧的；再点同一条即收起。
+   * 返回是否发生了展开或收起——没有可展开项时返回 false，由调用方提示。
+   */
+  expand(index = 1): boolean {
+    const withDetail = [...this.toolEntries].reverse().filter((item) => item.detail)
+    const target = withDetail[index - 1]
+    const previous = this.expandedDetail
+    if (previous) {
+      this.tui.removeChild(previous.component)
       if (this.statusLine) {
         // 重排：把状态行放回末尾
         this.tui.removeChild(this.statusLine)
@@ -181,13 +190,12 @@ export class TurnRenderer {
       }
       this.tui.requestRender()
       this.expandedDetail = null
-      return
+      if (previous.entry === target) return true
     }
-    const entry = [...this.toolEntries].reverse().find((item) => item.detail)
-    if (!entry) return
+    if (!target) return previous !== null
     const component = new Text(
       styleText(
-        entry.detail,
+        target.detail,
         { fg: parseColor(this.fns.palette.dim), bg: parseColor(this.fns.palette.surface) },
         getTerminalColorMode(),
       ),
@@ -196,7 +204,8 @@ export class TurnRenderer {
     this.transcript.addChild(component)
     this.tui.requestRender()
     if (this.statusLine) this.transcript.addChild(this.statusLine)
-    this.expandedDetail = { entry, component }
+    this.expandedDetail = { entry: target, component }
+    return true
   }
 
   /** turn 结束：刷新缓冲、清 Loader、打印统计行。 */

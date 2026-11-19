@@ -22,7 +22,7 @@ export function replaySession(ctx: unknown, transcript: Container, session: Sess
       const calls = Array.isArray(data.toolCalls) ? (data.toolCalls as Array<{ name?: string }>) : []
       for (const call of calls) {
         if (call?.name) {
-          transcript.addChild(new Text(fns.toolRow(`▓ ${call.name} (ctrl+o to expand)`, false)))
+          transcript.addChild(new Text(fns.toolRow(`▓ ${call.name} (/expand 查看)`, false)))
         }
       }
       transcript.addChild(new Text(fns.orange('● ') + fns.text(String(data.text ?? ''))))

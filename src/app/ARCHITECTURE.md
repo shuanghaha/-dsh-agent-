@@ -19,15 +19,16 @@ cli/bin.ts（入口）── REPL 模式 ──▶ src/app/index.ts（TUI 壳）
 
 **核心契约**：`core → app` 禁止（AGENTS.md 第 6 条）——agent-loop 只产出 `AgentEvent`，渲染是订阅者的决定。因此 TUI 是纯消费者：core 零改动，业务工具（crawl/task/web…）以事件形态自动进入界面。
 
-### 1.2 模块划分（5 文件，自研 ~692 行）
+### 1.2 模块划分（6 文件，自研 ~934 行）
 
 | 文件 | 职责 | 关键导出 |
 | --- | --- | ---|
-| `index.ts` | TUI 主循环：装配 pi-tui、配色探测、布局根、Editor 提交、全局按键、退出 | `startTui(ctx, options)` |
+| `index.ts` | TUI 主循环：配色探测、布局根、命令分发、Editor 提交、终端信号、退出 | `startTui(ctx, options)` |
 | `mapping.ts` | **AgentEvent → 组件映射**（一个 turn 的渲染状态机） | `TurnRenderer`、`markdownTheme`、`summarizeJson` |
+| `commands.ts` | **斜杠命令注册表**：解析、查找、`/help` 生成、8 条内置命令 | `createCommands()`、`parseCommand()`、`findCommand()`、`slashCommands()` |
 | `replay.ts` | 历史回放：`session.events` → 静态组件序列 | `replaySession()` |
 | `theme.ts` | 暗/亮两套色板 + 背景亮度判定 + 三级降级（Truecolor→256→16）+ 折叠条样式 | `themeFns()`、`PALETTES`、`schemeForBackground()`、`schemeFromEnv()` |
-| `brand.ts` | DSH 像素字 logo（19×5 位图 → 全块字符）+ 头部三行信息 | `headerLines()`、`bitmapToBlocks()` |
+| `brand.ts` | 单行品牌头组件（`render(width)` 自适应）+ 空态像素位图 | `HeaderLine`、`bitmapToBlocks()`、`logoLines()` |
 
 外部依赖仅 **pi-tui 一个**（`@earendil-works/pi-tui@1.5.2`，MIT，Claude Code v2 同款渲染层）。
 
@@ -70,9 +71,9 @@ TuiAltScreen（全屏接管，退出时恢复主缓冲并打印完整文档）
 ### 3.2 工具折叠条状态机
 
 ```
-tool-call 事件 ─▶ 关闭当前段 ─▶ 背景 Text（▓ tool {参数摘要60字} (ctrl+o)）─▶ 入 toolEntries[]
-tool-result 事件 ─▶ 回查 toolEntries（按 name 逆序）─▶ isError 时换红底红字
-Ctrl+O ─▶ 展开最近一条（详情 Text 插入 transcript；再按收起 removeChild）
+tool-call 事件 ─▶ 关闭当前段 ─▶ 背景 Text（▓ tool {参数摘要60字} (/expand 查看)）─▶ 入 toolEntries[]
+tool-result 事件 ─▶ 回查 toolEntries（按 toolCallId 精确匹配，name 兜底）─▶ isError 时换红底红字
+/expand [n] ─▶ 展开第 n 条（详情 Text 插入 transcript；再执行同一条即收起 removeChild）
 ```
 
 完整内容始终存于折叠条状态与 `.local/crawl/*.jsonl`（不重复请求）。
@@ -111,10 +112,30 @@ tui.start()                      // 进 AltScreen，开始接收输入
 - 色值只存在于 `theme.ts`；`mapping` / `replay` 通过 `fns.toolRow()` 与 `fns.palette` 取背景色，不再 import 常量
 - 运行时切换主题需重建组件（颜色已烘焙），本版不做
 
+### 3.7 斜杠命令（唯一的功能入口）
+
+功能不绑按键：输入 `/` 弹候选，提交时先过命令表，命中就地执行、绝不发给模型。
+
+```text
+Enter
+  → parseCommand(text)           // '/expand 2' → { name: 'expand', args: ['2'] }
+  → findCommand(commands, name)  // 名字或别名命中
+  ├─ 命中  → command.run(ctx, args)   // 副作用经 CommandContext 注入
+  └─ 未命中 → 报 '✗ 未知命令'，不进模型
+  → 否则交给 ctx.agents.run()
+```
+
+- `createCommands()` 返回命令数组，顺序即 `/help` 与补全菜单的顺序；`/help` 由注册表生成，不手写
+- `slashCommands()` 投影成 pi-tui 的 `SlashCommand`（**名字不带斜杠**），交给 `CombinedAutocompleteProvider` + `editor.setAutocompleteProvider()`
+- `CommandContext` 把 transcript、退出、清屏、展开等副作用注入进来，命令本身是纯逻辑，可直接单测
+- 命令**优先于 busy 判断**：turn 进行中仍可 `/expand`、`/help`、`/exit`
+- 不设功能快捷键；只保留 Esc / Ctrl+C / Ctrl+D 三个终端信号（`Ctrl+O` 已移除）
+
 ## 4. 扩展点（预留）
 
 | 方向 | 路径 |
-| --- | ---|
+| --- | --- |
+| 新命令 | `commands.ts` 的 `createCommands()` 加一条；`/help` 与补全自动生效 |
 | 新事件类型（如 diff 预览） | `mapping.ts` 加一个分支 + 组件 |
 | 亮色主题 | 已实现（`theme.ts` 双色板 + OSC 11 探测）；运行时切换需重建组件 |
 | 全屏切换回追加式 | `TuiAltScreen` → `TuiMainScreen`（渲染器已隔离） |
@@ -127,5 +148,6 @@ tui.start()                      // 进 AltScreen，开始接收输入
 | --- | ---|
 | `tests/app.spec.ts` | 位图尺寸/形状、全块渲染字符集、参数摘要截断 |
 | `tests/theme.spec.ts` | 背景→色板判定、`DSH_THEME` 覆盖、两套色板对比度下限（G1） |
+| `tests/commands.spec.ts` | 命令解析/别名/`/help` 对齐、各命令副作用、`/expand` 参数校验、`/` 补全回填 |
 | pty 冒烟 | `script -qec "timeout 4 node bin.ts --session smoke"`——4 秒不崩（exit 124） |
-| 交互验证 | 真机 TTY 手测（流式/折叠/取消/回放） |
+| 交互验证 | 真机 TTY 手测（流式/折叠/取消/回放/命令） |

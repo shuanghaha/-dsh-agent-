@@ -1,10 +1,14 @@
 /**
- * 品牌头部块：DSH 像素字 logo（19×5 位图，`▀▄█` 半块渲染）+ 三行信息。
+ * 品牌头部：单行文字品牌（`▍dsh vX` 左、`model · session` 右）。
+ *
+ * 像素位图与背景色块渲染保留给空态（P3），常驻头部不用——19 列位图在 5 行高内
+ * 既不可辨识又会与信息行错位（v3.1 实拍问题）。
  *
  * @module dsh-mini/app
  */
 
-import { getTerminalColorMode } from '@earendil-works/pi-tui'
+import { getTerminalColorMode, visibleWidth } from '@earendil-works/pi-tui'
+import type { Component } from '@earendil-works/pi-tui'
 import type { ThemeFns } from './theme.ts'
 
 /** 每字母 5 列 × 5 行的位图（1 = 像素点亮）。 */
@@ -28,37 +32,67 @@ export const LOGO_BITMAP: string[] = (() => {
 })()
 
 /**
- * 位图 → 半块字符行（一行字符 = 2 行像素；奇数行末以空补底）。
+ * 位图 → 全块字符行（一行字符 = 一行像素）。
  *
- * 两个像素都亮 → `█`；仅上亮 → `▀`（前景色）；仅下亮 → `▄`（前景色）；都不亮 → 空格。
+ * 仅在终端不支持背景色时的降级路径；主路径见 `logoLines()`。
  */
 export function bitmapToBlocks(bitmap: readonly string[], colorFn: (s: string) => string): string[] {
   return bitmap.map((row) => colorFn(row.replace(/1/g, '█').replace(/0/g, ' ')))
 }
 
 /**
- * 背景色块渲染（v3.1）：每行像素 → 空格序列 + ANSI 24-bit 背景色段。
- * 背景色填满整个字符格，相邻像素紧贴——无 `█` 字符的字形缝隙。
+ * 背景色块渲染：亮像素 → 背景色 + 空格，暗像素 → 纯空格。
+ *
+ * 背景色填满整个字符格、相邻像素紧贴；`█` 字形在多数终端字体里不满格、横向留缝，
+ * 会把字母切碎（v3.1 实拍问题），故不用字符方案。
  */
 export function logoLines(): string[] {
-  const fg = getTerminalColorMode() === 'truecolor' ? '38;2;127;184;255' : '38;5;111'
-  return LOGO_BITMAP.map((row) => `\x1b[${fg}m${row.replace(/1/g, '█').replace(/0/g, ' ')}\x1b[39m`)
+  const bg = getTerminalColorMode() === 'truecolor' ? '48;2;127;184;255' : '48;5;111'
+  return LOGO_BITMAP.map((row) =>
+    row
+      .split(/(0+)/)
+      .map((segment) =>
+        segment.startsWith('1') ? `\x1b[${bg}m${' '.repeat(segment.length)}\x1b[49m` : ' '.repeat(segment.length),
+      )
+      .join(''),
+  )
 }
 
 export interface HeaderOptions {
   version: string
   model: string
   sessionName: string
-  cwd: string
 }
 
-/** 头部块：像素 logo 与三行信息并排（logo 3 行 ↔ 信息 3 行）。 */
-export function headerLines(options: HeaderOptions, fns: ThemeFns): string[] {
-  const logo = logoLines()
-  const info = [
-    fns.text('dsh-mini ') + fns.dim(`v${options.version}`),
-    fns.dim(`${options.model} · session: ${options.sessionName}`),
-    fns.dim(options.cwd),
-  ]
-  return logo.map((line, index) => line + '  ' + (info[index] ?? ''))
+/**
+ * 单行品牌头。宽度不足时按「右侧整体 → 只留模型 → 只留左侧」收缩，
+ * 保证任何宽度下都不折行——折行会破坏 header 只占 1 行的预算。
+ */
+export function headerLine(options: HeaderOptions, fns: ThemeFns, width: number): string {
+  const left = fns.blue('▍') + fns.text('dsh') + ' ' + fns.dim(`v${options.version}`)
+  const right = fns.dim(`${options.model} · ${options.sessionName}`)
+  const full = width - visibleWidth(left) - visibleWidth(right)
+  if (full >= 2) return left + ' '.repeat(full) + right
+  const compact = width - visibleWidth(left) - visibleWidth(fns.dim(options.model))
+  if (compact >= 2) return left + ' '.repeat(compact) + fns.dim(options.model)
+  return left
+}
+
+/**
+ * 单行品牌头组件。
+ *
+ * 走 `Component.render(width)` 而不是构造时用终端列数烘焙——父容器会预留滚动条/内边距，
+ * 只有渲染时拿到的宽度才是真实可用宽度；顺带让 resize 自动重排。
+ */
+export class HeaderLine implements Component {
+  constructor(
+    private readonly options: HeaderOptions,
+    private readonly fns: ThemeFns,
+  ) {}
+
+  invalidate(): void {}
+
+  render(width: number): string[] {
+    return [headerLine(this.options, this.fns, width)]
+  }
 }

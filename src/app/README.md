@@ -7,13 +7,13 @@
 
 | 文件 | 行数 | 职责 |
 | --- | --- | --- |
-| `index.ts` | 330 | TUI 主循环：配色探测、布局根、空态增删、命令分发、输入提交、终端信号、退出 |
+| `index.ts` | 328 | TUI 主循环：配色探测、布局根、空态增删、命令分发、输入提交、终端信号、退出 |
 | `editor.ts` | 36 | `PlainEditor`：去掉 `Editor` 自绘的上下两条整宽边线（哨兵值 + 过滤） |
-| `mapping.ts` | 267 | AgentEvent → 组件映射：Loader / Markdown 流式 / 工具折叠条 / 详情截断展开 / 错误三段式 |
+| `mapping.ts` | 261 | AgentEvent → 组件映射：Loader / Markdown 流式 / 工具折叠条 / 详情截断展开 / 错误三段式 |
 | `commands.ts` | 160 | 斜杠命令注册表：解析、查找、`/help` 生成、8 条内置命令 |
 | `layout.ts` | 64 | 尺寸断点与行级预算：宽度档位、摘要长度、状态行档位、logo 与提示行的显示条件 |
-| `theme.ts` | 137 | 暗、亮两套色板；终端背景亮度判定；三级颜色降级；折叠条强调条 + 底色 |
-| `brand.ts` | 138 | 单行品牌头组件 + 空态（像素 logo + 能力 + 三条示例），均按 `render(width)` 自适应 |
+| `theme.ts` | 157 | 暗、亮两套色板；背景亮度判定；`NO_COLOR`；三级颜色降级；折叠条锚点与详情块 |
+| `brand.ts` | 129 | 单行品牌头组件 + 空态（像素 logo + 能力 + 三条示例），均按 `render(width)` 自适应 |
 | `replay.ts` | 35 | 历史回放：session 事件 → 静态组件序列 |
 
 行数为 2026-11-19 实测值，改动后请同步（AGENTS.md 文档约定）。
@@ -110,6 +110,7 @@ flowchart LR
 | P4 | 宽度 4 档 / 高度 3 档断点 | ✅ 已实现 |
 | P5 | 组件状态补全（busy / truncated / 错误三段式） | ✅ 已实现 |
 | P6 | 视觉打磨（编辑区去边线 → dock 3 行、工具条 `▌` 锚点、状态行三档灰、空态示例） | ✅ 已实现 |
+| P7 | `NO_COLOR` 支持（自实现，pi-tui 不认） | ✅ 已实现 |
 
 ## 使用示例
 
@@ -170,6 +171,7 @@ node --import tsx/esm src/cli/bin.ts --session work
 - **退出必须用 `tui.stop({ preserveScreen: true })`**：默认 `stop()` 会把最后一帧整屏回写主缓冲区，每退出一次就在 scrollback 留一块残影（header/状态行/边线/提示行）
 - **输入区用 `PlainEditor` 而不是 `Editor`**：后者自绘上下两条整宽边线、白占 2 行；过滤靠哨兵值，不能用 `slice(1,-1)`（底边线之后还会追加补全菜单行）
 - **折叠条必须带 `▌` 强调条**：底色块在亮/暗两种终端上都可能低到看不见，竖条是唯一在 16 色与 `NO_COLOR` 下仍成立的锚点
+- **颜色一律经 `ThemeFns`，不要在模块里直拼 ANSI**：pi-tui 不处理 `NO_COLOR`，任何绕过主题层的 `styleText`/`\x1b[38;2` 都会让去色模式失效（logo 就踩过这个坑）
 - 空态在首条消息与 `/clear` 之间增删，由 `index.ts` 的 `showEmpty` / `hideEmpty` 管理；`/clear` 后要重新加回
 - logo 用前景 `█` 且每像素 2 列：背景色块会被行合成器吃掉（D30）
 - 工具折叠条数据来自 session 事件，**不重复请求**；完整原始数据在 `.local/crawl/*.jsonl`

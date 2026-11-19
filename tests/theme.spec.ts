@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { PALETTES, schemeForBackground, schemeFromEnv, themeFns } from '../src/app/theme.ts'
+import { colorsDisabled, PALETTES, schemeForBackground, schemeFromEnv, themeFns } from '../src/app/theme.ts'
 
 /** sRGB 相对亮度。独立实现（不复用 theme.ts 内部函数），避免自证。 */
 function luminance(hex: string): number {
@@ -83,4 +83,41 @@ test('toolRow 带 ▌ 锚点，失败态换红条且与正常态不同', () => {
   assert.ok(normal.includes('▌'), '正常态必须有左侧强调条')
   assert.ok(failed.includes('▌'), '失败态必须有左侧强调条')
   assert.notEqual(normal, failed)
+})
+
+test('colorsDisabled 遵守 no-color.org 约定：存在且非空才生效', () => {
+  assert.equal(colorsDisabled('1'), true)
+  assert.equal(colorsDisabled('0'), true)
+  assert.equal(colorsDisabled(''), false)
+  assert.equal(colorsDisabled(undefined), false)
+})
+
+test('NO_COLOR 下所有颜色函数退化为恒等，锚点与结构仍在', () => {
+  const previous = process.env.NO_COLOR
+  process.env.NO_COLOR = '1'
+  try {
+    const fns = themeFns('light')
+    for (const paint of [fns.text, fns.dim, fns.faint, fns.orange, fns.blue, fns.yellow, fns.red, fns.green, fns.line]) {
+      assert.equal(paint('abc'), 'abc')
+    }
+    // 去色后唯一的"这是一条工具调用"信号是竖条本身
+    assert.equal(fns.toolRow(' read', false), '▌ read')
+    assert.equal(fns.toolRow(' read 失败：boom', true), '▌ read 失败：boom')
+    assert.equal(fns.detailBlock('line1\nline2'), 'line1\nline2')
+  } finally {
+    if (previous === undefined) delete process.env.NO_COLOR
+    else process.env.NO_COLOR = previous
+  }
+})
+
+test('未设 NO_COLOR 时颜色函数确实产出 ANSI（否则上面的测试是空转）', () => {
+  const previous = process.env.NO_COLOR
+  delete process.env.NO_COLOR
+  try {
+    const fns = themeFns('light')
+    assert.ok(fns.text('abc').includes('\u001b['), '正常模式下应带 ANSI')
+    assert.ok(fns.toolRow(' read', false).includes('\u001b['))
+  } finally {
+    if (previous !== undefined) process.env.NO_COLOR = previous
+  }
 })

@@ -7,7 +7,7 @@
  * @module dsh-mini/app
  */
 
-import { getTerminalColorMode, visibleWidth } from '@earendil-works/pi-tui'
+import { visibleWidth } from '@earendil-works/pi-tui'
 import type { Component } from '@earendil-works/pi-tui'
 import { showLogo } from './layout.ts'
 import type { ThemeFns } from './theme.ts'
@@ -44,29 +44,20 @@ export function bitmapToBlocks(bitmap: readonly string[], colorFn: (s: string) =
   return bitmap.map((row) => colorFn(row.replace(/1/g, '█').replace(/0/g, ' ')))
 }
 
-function triplet(hex: string): string {
-  const value = parseInt(hex.replace('#', ''), 16)
-  return `${(value >> 16) & 0xff};${(value >> 8) & 0xff};${value & 0xff}`
-}
-
 /**
  * 位图 → 前景块字符行，**每个像素占 2 列**。
  *
- * 两点是被实测定下来的：
+ * 三点是被实测定下来的：
  * - 不能用背景色块：行合成器会把"只有背景色"的段吃掉，logo 直接消失（v3.1 的同款坑）。
  * - 不能 1 像素 1 列：终端字符格约 1:2（宽:高），5×5 位图会被纵向拉长，字母竖长变形。
+ * - 颜色必须由调用方注入（这里只接收 `paint`），不能自己拼 ANSI——否则 `NO_COLOR` 会漏掉它。
  */
-export function logoLines(color: string): string[] {
-  const fg = getTerminalColorMode() === 'truecolor' ? `38;2;${triplet(color)}` : '38;5;111'
+export function logoLines(paint: (s: string) => string): string[] {
   return LOGO_BITMAP.map((row) =>
     row
       .split(/(0+|1+)/)
       .map((segment) =>
-        segment === ''
-          ? ''
-          : segment.startsWith('1')
-            ? `\x1b[${fg}m${'██'.repeat(segment.length)}\x1b[39m`
-            : '  '.repeat(segment.length),
+        segment === '' ? '' : segment.startsWith('1') ? paint('██'.repeat(segment.length)) : '  '.repeat(segment.length),
       )
       .join(''),
   )
@@ -127,7 +118,7 @@ export class EmptyState implements Component {
   render(width: number): string[] {
     const lines: string[] = []
     if (showLogo(this.rows(), width)) {
-      for (const line of logoLines(this.fns.palette.blue)) lines.push('  ' + line)
+      for (const line of logoLines(this.fns.blue)) lines.push('  ' + line)
       lines.push('')
     }
     lines.push('  ' + this.fns.text('能直接动手：读文件、搜网页、爬依赖树、派子代理'))

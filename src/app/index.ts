@@ -17,9 +17,6 @@ import {
   TuiAltScreen,
   Text,
   matchesKey,
-  styleText,
-  parseColor,
-  getTerminalColorMode,
   Container,
   ScrollView,
   VStack,
@@ -313,18 +310,19 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
   return code
 }
 
-/** Claude Code 风格 Editor 主题（必填 2 项 + selectList 5 项恒等函数）。 */
+/**
+ * Editor 主题：所有颜色都经 `ThemeFns` 取，因此 `NO_COLOR` 下自动退化为无样式。
+ * 之前这里直接调 styleText/parseColor，绕过了主题层——设了 NO_COLOR 仍然出颜色。
+ */
 function editorTheme(fns: ThemeFns): Record<string, unknown> {
-  const mode = getTerminalColorMode()
-  const faint = (s: string) => styleText(s, { fg: parseColor(fns.palette.faint) }, mode)
   return {
-    borderColor: (s: string) => styleText(s, { fg: parseColor(fns.palette.line) }, mode),
+    borderColor: fns.line,
     selectList: {
       selectedPrefix: fns.orange,
       selectedText: fns.text,
-      description: faint,
-      scrollInfo: faint,
-      noMatch: faint,
+      description: fns.faint,
+      scrollInfo: fns.faint,
+      noMatch: fns.faint,
     },
   }
 }

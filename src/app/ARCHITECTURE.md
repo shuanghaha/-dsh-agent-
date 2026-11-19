@@ -29,7 +29,7 @@ cli/bin.ts（入口）── REPL 模式 ──▶ src/app/index.ts（TUI 壳）
 | `layout.ts` | **尺寸断点与行级预算**（纯函数）：宽度档位、摘要长度、状态行档位、logo/提示行显示条件 | `widthClass()`、`summaryLimit()`、`statusDetail()`、`showLogo()`、`showHint()` |
 | `editor.ts` | **输入区定制**：`PlainEditor` 去掉 `Editor` 自绘的上下边线 | `PlainEditor`、`dropBorders()`、`BORDER_SENTINEL` |
 | `replay.ts` | 历史回放：`session.events` → 静态组件序列 | `replaySession()` |
-| `theme.ts` | 暗/亮两套色板 + 背景亮度判定 + 三级降级（Truecolor→256→16）+ 折叠条样式 | `themeFns()`、`PALETTES`、`schemeForBackground()`、`schemeFromEnv()` |
+| `theme.ts` | 暗/亮两套色板 + 背景亮度判定 + `NO_COLOR` + 三级降级 + 折叠条/详情块样式 | `themeFns()`、`PALETTES`、`schemeForBackground()`、`schemeFromEnv()`、`colorsDisabled()` |
 | `brand.ts` | 单行品牌头组件（`render(width)` 自适应）+ 空态像素位图 | `HeaderLine`、`bitmapToBlocks()`、`logoLines()` |
 
 外部依赖仅 **pi-tui 一个**（`@earendil-works/pi-tui@1.5.2`，MIT，Claude Code v2 同款渲染层）。
@@ -173,5 +173,6 @@ logo 是 19×5 位图、每像素 2 列（38 列宽），用前景 `█` 渲染�
 | `tests/commands.spec.ts` | 命令解析/别名/`/help` 对齐、各命令副作用、`/expand` 参数校验、`/` 补全回填 |
 | `tests/layout.spec.ts` | 宽度档位边界（72/100/140）、摘要长度、状态行档位、提示行与 logo 的显示条件 |
 | `tests/editor.spec.ts` | 哨兵行过滤边界、`PlainEditor.render()` 不再产出整宽横线且不超宽 |
+| `tests/theme.spec.ts` | 另含：`NO_COLOR` 下所有颜色函数恒等、锚点保留、未设时确实出 ANSI |
 | pty 冒烟 | `script -qec "timeout 4 node bin.ts --session smoke"`——4 秒不崩（exit 124） |
 | 交互验证 | 真机 TTY 手测（流式/折叠/取消/回放/命令） |

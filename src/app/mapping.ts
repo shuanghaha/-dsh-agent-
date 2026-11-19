@@ -7,7 +7,7 @@
  * @module dsh-mini/app
  */
 
-import { Loader, Markdown, Text, styleText, parseColor, getTerminalColorMode } from '@earendil-works/pi-tui'
+import { Loader, Markdown, Text, styleText, getTerminalColorMode } from '@earendil-works/pi-tui'
 import type { TUI, Container } from '@earendil-works/pi-tui'
 import type { LlmUsage } from '../llm/llm/types.ts'
 import { DETAIL_MAX_LINES, summaryLimit } from './layout.ts'
@@ -218,13 +218,7 @@ export class TurnRenderer {
     const rest = all.length - shown.length
     const body = rest > 0 ? `${shown.join('\n')}\n… (+${rest} 行)` : shown.join('\n')
 
-    const component = new Text(
-      styleText(
-        body,
-        { fg: parseColor(this.fns.palette.dim), bg: parseColor(this.fns.palette.surface) },
-        getTerminalColorMode(),
-      ),
-    )
+    const component = new Text(this.fns.detailBlock(body))
     if (this.statusLine) this.tui.removeChild(this.statusLine)
     this.transcript.addChild(component)
     this.tui.requestRender()

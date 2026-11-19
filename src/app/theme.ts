@@ -4,6 +4,9 @@
  * 组件在构造时就把 ANSI 序列烘焙进字符串，所以配色必须在建组件**之前**定好——
  * 探测时机见 `startTui`。色值与对比度依据见 docs/tui.md 5.1。
  *
+ * `NO_COLOR` 由本模块自己实现：pi-tui 的 `getTerminalColorMode()` 只区分 truecolor / 256，
+ * 不认这个环境变量。设了非空 `NO_COLOR` 后所有颜色与背景退化为恒等，层级只剩符号、缩进与 bold。
+ *
  * @module dsh-mini/app
  */
 
@@ -84,6 +87,8 @@ export interface ThemeFns {
    * 一条竖条在 16 色与 `NO_COLOR` 下也仍然成立。
    */
   toolRow: (text: string, failed: boolean) => string
+  /** 展开的详情块：弱色正文 + 浅底；`NO_COLOR` 下退化为纯文本。 */
+  detailBlock: (text: string) => string
 }
 
 /** sRGB 相对亮度（WCAG 2.1）。 */
@@ -111,11 +116,21 @@ export function schemeFromEnv(value: string | undefined = process.env.DSH_THEME)
   return value === 'dark' || value === 'light' ? value : undefined
 }
 
+/**
+ * `NO_COLOR` 是否生效。
+ *
+ * 按 no-color.org 的约定：变量**存在且非空**即生效（空字符串视为未设置）。
+ */
+export function colorsDisabled(value: string | undefined = process.env.NO_COLOR): boolean {
+  return value !== undefined && value !== ''
+}
+
 export function themeFns(scheme: ColorScheme = 'dark'): ThemeFns {
   const palette = PALETTES[scheme]
+  const color = !colorsDisabled()
   let cached: TerminalColorMode | null = null
   const mode = (): TerminalColorMode => (cached ??= getTerminalColorMode())
-  const fg = (hex: string) => (s: string) => styleText(s, { fg: parseColor(hex) }, mode())
+  const fg = (hex: string) => (s: string) => (color ? styleText(s, { fg: parseColor(hex) }, mode()) : s)
   return {
     palette,
     text: fg(palette.text),
@@ -128,10 +143,15 @@ export function themeFns(scheme: ColorScheme = 'dark'): ThemeFns {
     green: fg(palette.green),
     line: fg(palette.line),
     toolRow(text: string, failed: boolean): string {
+      if (!color) return `▌${text}`
       const bg = failed ? palette.surfaceDanger : palette.surface
       const fgHex = failed ? palette.red : palette.text
       const bar = styleText('▌', { fg: parseColor(failed ? palette.red : palette.orange) }, mode())
       return bar + styleText(text, { fg: parseColor(fgHex), bg: parseColor(bg) }, mode())
+    },
+    detailBlock(text: string): string {
+      if (!color) return text
+      return styleText(text, { fg: parseColor(palette.dim), bg: parseColor(palette.surface) }, mode())
     },
   }
 }

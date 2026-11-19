@@ -57,6 +57,11 @@ export function markdownTheme(fns: ThemeFns): Record<string, (s: string) => stri
   }
 }
 
+/** 整行文本一律零内边距：`Text` 默认 paddingX/Y 各 1，会破坏左对齐并撑出空行。 */
+function line(text: string): Text {
+  return new Text(text, 0, 0)
+}
+
 interface ToolEntry {
   id: string
   name: string
@@ -78,16 +83,16 @@ export class TurnRenderer {
   private md: Markdown | null = null
   private buffer = ''
   private firstSection = true
+  /** 本段前缀（`● `）；只有第一段带圆点，flush 之间必须保持不变。 */
+  private bullet = ''
   private timer: ReturnType<typeof setTimeout> | null = null
   private toolEntries: ToolEntry[] = []
   private expandedDetail: { entry: ToolEntry; component: Text } | null = null
-  private statusLine: Text | null = null
   usage: LlmUsage | null = null
 
   constructor(
     private readonly tui: TUI,
     private readonly transcript: Container,
-    private readonly scrollToEnd: () => void,
     private readonly fns: ThemeFns,
     /** 当前终端列数与行数；摘要与详情长度按断点裁剪（见 layout.ts）。 */
     private readonly columns: () => number,
@@ -101,23 +106,18 @@ export class TurnRenderer {
     this.loader.start()
   }
 
-  /** 用户回显（发送即打印 `> …`）。 */
-  echoUser(text: string): void {
-    this.transcript.addChild(new Text(this.fns.faint('> ') + this.fns.text(text)))
-    this.scrollToEnd()
-    this.tui.requestRender()
-  }
-
   onDelta(text: string): void {
     this.buffer += text
+    // 注意：Loader / 详情块都挂在 transcript 容器里，移除必须对容器调用；
+    // 对 tui 调 removeChild 是空操作（AltScreen 的根是布局树，不是这些组件）。
     if (this.loader) {
-      this.tui.removeChild(this.loader)
+      this.transcript.removeChild(this.loader)
       this.loader.stop()
       this.loader = null
     }
     if (!this.md) {
-      const prefix = this.firstSection ? this.fns.orange('● ') : ''
-      this.md = new Markdown(prefix + this.buffer, 0, 0, markdownTheme(this.fns) as never)
+      this.bullet = this.firstSection ? this.fns.orange('● ') : ''
+      this.md = new Markdown(this.bullet + this.buffer, 0, 0, markdownTheme(this.fns) as never)
       this.transcript.addChild(this.md)
       this.tui.requestRender()
       this.firstSection = false
@@ -125,13 +125,9 @@ export class TurnRenderer {
     if (!this.timer) {
       this.timer = setTimeout(() => {
         this.timer = null
-        this.md?.setText(this.prefix() + this.buffer)
+        this.md?.setText(this.bullet + this.buffer)
       }, FLUSH_MS)
     }
-  }
-
-  private prefix(): string {
-    return this.firstSection ? this.fns.orange('● ') : ''
   }
 
   private flushPending(): void {
@@ -139,20 +135,21 @@ export class TurnRenderer {
       clearTimeout(this.timer)
       this.timer = null
     }
-    if (this.md) this.md.setText(this.prefix() + this.buffer)
+    if (this.md) this.md.setText(this.bullet + this.buffer)
   }
 
   private closeSection(): void {
     this.flushPending()
     this.md = null
     this.buffer = ''
+    this.bullet = ''
   }
 
   onToolCall(toolCallId: string, name: string, argsJson: string): void {
     this.closeSection()
     this.tools++
     const summary = summarizeJson(argsJson, summaryLimit(this.columns()))
-    const row = new Text(this.fns.toolRow(` ${name} ${summary}  (/expand 查看)`, false))
+    const row = line(this.fns.toolRow(` ${name} ${summary}  (/expand 查看)`, false))
     this.transcript.addChild(row)
     this.tui.requestRender()
     this.toolEntries.push({ id: toolCallId, name, row, detail: '', failed: false })
@@ -201,12 +198,7 @@ export class TurnRenderer {
     const target = withDetail[index - 1]
     const previous = this.expandedDetail
     if (previous) {
-      this.tui.removeChild(previous.component)
-      if (this.statusLine) {
-        // 重排：把状态行放回末尾
-        this.tui.removeChild(this.statusLine)
-        this.transcript.addChild(this.statusLine)
-      }
+      this.transcript.removeChild(previous.component)
       this.tui.requestRender()
       this.expandedDetail = null
       if (previous.entry === target) return true
@@ -218,11 +210,9 @@ export class TurnRenderer {
     const rest = all.length - shown.length
     const body = rest > 0 ? `${shown.join('\n')}\n… (+${rest} 行)` : shown.join('\n')
 
-    const component = new Text(this.fns.detailBlock(body))
-    if (this.statusLine) this.tui.removeChild(this.statusLine)
+    const component = line(this.fns.detailBlock(body))
     this.transcript.addChild(component)
     this.tui.requestRender()
-    if (this.statusLine) this.transcript.addChild(this.statusLine)
     this.expandedDetail = { entry: target, component }
     return true
   }
@@ -234,28 +224,23 @@ export class TurnRenderer {
    */
   end(reason: string, detail?: string): void {
     if (this.loader) {
-      this.tui.removeChild(this.loader)
+      this.transcript.removeChild(this.loader)
       this.loader.stop()
       this.loader = null
     }
     this.closeSection()
-    const seconds = ((Date.now() - this.startedAt) / 1000).toFixed(1)
     if (reason === 'aborted') {
-      this.transcript.addChild(new Text(this.fns.dim('● (cancelled)')))
+      this.transcript.addChild(line(this.fns.dim('● (cancelled)')))
       return
     }
     if (reason === 'error') {
-      this.transcript.addChild(new Text(this.fns.red('● ✖ turn 失败')))
+      this.transcript.addChild(line(this.fns.red('● ✖ turn 失败')))
       if (detail) {
         const first = detail.split('\n')[0]!.slice(0, 160)
-        this.transcript.addChild(new Text('  ' + this.fns.dim('原因：') + this.fns.text(first)))
-        this.transcript.addChild(new Text('  ' + this.fns.dim('下一步：') + this.fns.dim(errorAdvice(detail))))
+        this.transcript.addChild(line('  ' + this.fns.dim('原因：') + this.fns.text(first)))
+        this.transcript.addChild(line('  ' + this.fns.dim('下一步：') + this.fns.dim(errorAdvice(detail))))
       }
       return
     }
-    this.statusLine = new Text(
-      this.fns.orange('● ') + this.fns.dim(`1 turn · ${this.tools} tools · ${seconds}s`),
-    )
-    this.transcript.addChild(this.statusLine)
   }
 }

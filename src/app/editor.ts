@@ -1,36 +1,30 @@
 /**
- * Editor 定制：去掉自绘的上下两条整宽横线。
+ * Editor 定制：把默认的整宽直线边框换成圆角对话框。
  *
- * `Editor.render()` 在内容前后各输出一行 `────`（`renderTopBorder` / `renderBottomBorder`），
- * 都是 protected、没有开关。这两条在终端里读起来像表格线，把"输入区"降级成"表格行"，
- * 也白占 2 行高度。
+ * `Editor` 默认在内容上下各画一条 `────`（`renderTopBorder` / `renderBottomBorder`，protected、
+ * 无开关），读起来像表格线。这里覆写成 `╭─╮ / ╰─╯`，既保留"这是一个输入框"的容器感，
+ * 又不至于像表格。颜色仍走 `borderColor`（来自 `ThemeFns.line`，`NO_COLOR` 下自动退化为无色）。
  *
- * 做法：两个方法返回哨兵值，渲染后过滤掉哨兵行。**不能用 `slice(1, -1)`**——底边线之后
- * 还会追加补全菜单的行，切尾会把菜单最后一项吃掉。
+ * 注意：覆写后不再绘制"上下还有隐藏行"的滚动指示符（`↑ N` / `↓ N`）；多行输入超出视口时
+ * 靠光标自行滚动，指示符留待需要时再补。
  *
  * @module dsh-mini/app
  */
 
 import { Editor } from '@earendil-works/pi-tui'
 
-/** 边线占位：正常内容不会包含这个串（导出以便单测断言过滤边界）。 */
-export const BORDER_SENTINEL = '\u0000dsh-border\u0000'
+export class BoxedEditor extends Editor {
+  protected override renderTopBorder(width: number): string {
+    return this.borderColor(frame(width, '╭', '╮'))
+  }
 
-/** 过滤边线哨兵行（单独导出，便于不依赖 TUI 直接单测）。 */
-export function dropBorders(lines: readonly string[]): string[] {
-  return lines.filter((line) => line !== BORDER_SENTINEL)
+  protected override renderBottomBorder(width: number): string {
+    return this.borderColor(frame(width, '╰', '╯'))
+  }
 }
 
-export class PlainEditor extends Editor {
-  protected override renderTopBorder(): string {
-    return BORDER_SENTINEL
-  }
-
-  protected override renderBottomBorder(): string {
-    return BORDER_SENTINEL
-  }
-
-  override render(width: number): string[] {
-    return dropBorders(super.render(width))
-  }
+/** 视口窄到放不下角标时退化为纯直线，避免行宽超出视口。 */
+function frame(width: number, left: string, right: string): string {
+  if (width < 4) return '─'.repeat(Math.max(0, width))
+  return `${left}${'─'.repeat(width - 2)}${right}`
 }

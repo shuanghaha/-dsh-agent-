@@ -7,6 +7,7 @@
  * @module dsh-mini/app
  */
 
+import { visibleWidth } from '@earendil-works/pi-tui'
 import type { SlashCommand } from '@earendil-works/pi-tui'
 
 /** 命令可用的副作用与只读状态；由 `startTui` 绑定到具体组件。 */
@@ -65,8 +66,12 @@ export function formatHelp(commands: readonly Command[]): string[] {
     const alias = command.aliases?.length ? `（${command.aliases.map((name) => `/${name}`).join(' ')}）` : ''
     return `/${command.name}${hint}${alias}`
   })
-  const width = Math.max(...labels.map((label) => label.length))
-  return commands.map((command, index) => `  ${labels[index]!.padEnd(width)}  ${command.description}`)
+  // 按显示列数对齐，不能按字符数：`（）` 与中文都是 2 列，padEnd 会算成 1
+  const widths = labels.map((label) => visibleWidth(label))
+  const width = Math.max(...widths)
+  return commands.map(
+    (command, index) => `  ${labels[index]!}${' '.repeat(width - widths[index]!)}  ${command.description}`,
+  )
 }
 
 /** 投影成 Editor 补全菜单要的形状。 */

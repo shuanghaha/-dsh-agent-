@@ -27,7 +27,7 @@ cli/bin.ts（入口）── REPL 模式 ──▶ src/app/index.ts（TUI 壳）
 | `mapping.ts` | **AgentEvent → 组件映射**（一个 turn 的渲染状态机） | `TurnRenderer`、`markdownTheme`、`summarizeJson` |
 | `commands.ts` | **斜杠命令注册表**：解析、查找、`/help` 生成、8 条内置命令 | `createCommands()`、`parseCommand()`、`findCommand()`、`slashCommands()` |
 | `layout.ts` | **尺寸断点与行级预算**（纯函数）：宽度档位、摘要长度、状态行档位、logo/提示行显示条件 | `widthClass()`、`summaryLimit()`、`statusDetail()`、`showLogo()`、`showHint()` |
-| `editor.ts` | **输入区定制**：`PlainEditor` 去掉 `Editor` 自绘的上下边线 | `PlainEditor`、`dropBorders()`、`BORDER_SENTINEL` |
+| `editor.ts` | **输入区定制**：`BoxedEditor` 把 `Editor` 的直线边框换成圆角对话框 | `BoxedEditor` |
 | `replay.ts` | 历史回放：`session.events` → 静态组件序列 | `replaySession()` |
 | `theme.ts` | 暗/亮两套色板 + 背景亮度判定 + `NO_COLOR` + 三级降级 + 折叠条/详情块样式 | `themeFns()`、`PALETTES`、`schemeForBackground()`、`schemeFromEnv()`、`colorsDisabled()` |
 | `brand.ts` | 单行品牌头组件（`render(width)` 自适应）+ 空态像素位图 | `HeaderLine`、`bitmapToBlocks()`、`logoLines()` |
@@ -172,7 +172,8 @@ logo 是 19×5 位图、每像素 2 列（38 列宽），用前景 `█` 渲染�
 | `tests/theme.spec.ts` | 背景→色板判定、`DSH_THEME` 覆盖、两套色板对比度下限（G1） |
 | `tests/commands.spec.ts` | 命令解析/别名/`/help` 对齐、各命令副作用、`/expand` 参数校验、`/` 补全回填 |
 | `tests/layout.spec.ts` | 宽度档位边界（72/100/140）、摘要长度、状态行档位、提示行与 logo 的显示条件 |
-| `tests/editor.spec.ts` | 哨兵行过滤边界、`PlainEditor.render()` 不再产出整宽横线且不超宽 |
+| `tests/editor.spec.ts` | 圆角边线（`╭ ╮ ╰ ╯`）、边线宽度等于视口、窄视口退化不超宽 |
 | `tests/theme.spec.ts` | 另含：`NO_COLOR` 下所有颜色函数恒等、锚点保留、未设时确实出 ANSI |
+| `tests/agent.spec.ts` | 另含：`turn-end.contextTokens` 取最后一步 `promptTokens`，而 `usage` 仍是累加 |
 | pty 冒烟 | `script -qec "timeout 4 node bin.ts --session smoke"`——4 秒不崩（exit 124） |
 | 交互验证 | 真机 TTY 手测（流式/折叠/取消/回放/命令） |

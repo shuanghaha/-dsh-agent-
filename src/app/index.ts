@@ -28,7 +28,7 @@ import type { Context } from 'cordis'
 import type { AgentHandle } from '../core/agent/index.ts'
 import { schemeForBackground, schemeFromEnv, themeFns, type ColorScheme, type ThemeFns } from './theme.ts'
 import { EmptyState, HeaderLine } from './brand.ts'
-import { PlainEditor } from './editor.ts'
+import { BoxedEditor } from './editor.ts'
 import { showHint, statusDetail } from './layout.ts'
 import { TurnRenderer } from './mapping.ts'
 import { replaySession } from './replay.ts'
@@ -101,15 +101,20 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
   const transcript = new Container()
   const scrollView = new ScrollView(transcript, { follow: 'end', primary: true })
   const scrollToEnd = () => scrollView.scrollToEnd()
+  // Text 默认 paddingX=1 / paddingY=1，会额外加 1 列缩进和上下空行；行距由我们自己控制，一律 0。
   const print = (text: string): void => {
-    transcript.addChild(new Text(text))
+    transcript.addChild(new Text(text, 0, 0))
     scrollToEnd()
     tui.requestRender()
   }
 
   // ② 品牌头：恒占 1 行；cwd 单独一行，随消息滚走
   const addHeader = (): void => {
-    transcript.addChild(new HeaderLine({ version, model, sessionName }, fns))
+    transcript.addChild(
+      new HeaderLine({ version, model, sessionName }, fns, () => {
+        if (!finished) tui.requestRender()
+      }),
+    )
     print(fns.faint(options.cwd))
   }
   addHeader()
@@ -143,6 +148,8 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
   let current: TurnRenderer | null = null
   let turnCount = 0
   let totalTools = 0
+  /** 最近一次请求的 prompt token 数（上下文长度），由 core 在 turn-end 透出。 */
+  let contextTokens: number | undefined
   const totals = { prompt: 0, completion: 0, cacheHit: 0, seconds: 0 }
   const fmtTok = (n: number): string =>
     n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n)
@@ -154,19 +161,22 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
     const head = [`${turnCount} turns`]
     if (detail !== 'turns') head.push(`${totalTools} tools`)
     const tail: string[] = []
-    if (detail === 'all') {
+    if (detail !== 'turns') {
       const totalTok = totals.prompt + totals.completion
       if (totalTok) {
         tail.push(`${fmtTok(totalTok)} tok`)
-        if (totals.seconds > 0) tail.push(`${Math.round(totals.completion / totals.seconds)} tok/s`)
-        if (totals.cacheHit) tail.push(`缓存 ${Math.round((totals.cacheHit / totals.prompt) * 100)}%`)
+        if (detail === 'all' && totals.seconds > 0) {
+          tail.push(`${Math.round(totals.completion / totals.seconds)} tok/s`)
+        }
       }
+      if (totals.cacheHit) tail.push(`缓存 ${Math.round((totals.cacheHit / totals.prompt) * 100)}%`)
+      if (contextTokens) tail.push(`上下文 ${fmtTok(contextTokens)}`)
     }
     const left = `${dot} ${fns.dim(busy ? 'running' : 'idle')}  ${fns.text(head.join(' · '))}`
     return tail.length ? left + '  ' + fns.faint(tail.join(' · ')) : left
   })
 
-  const editor = new PlainEditor(tui, editorTheme(fns) as never, { paddingX: 1 })
+  const editor = new BoxedEditor(tui, editorTheme(fns) as never, { paddingX: 1 })
   const hint = new Line(() => {
     if (!showHint(terminal.rows)) return null
     return busy
@@ -178,16 +188,20 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
     tui.setLayoutRoot(
       new VStack([
         { component: scrollView, basis: 0, grow: 1, minSize: 1 },
-        { component: new VStack([status, editor, hint]), basis: 'auto', shrink: 0 },
+        { component: new VStack([editor, status, hint]), basis: 'auto', shrink: 0 },
       ]),
     )
   } else {
     // 非 viewport 环境兜底：退化为追加式
     tui.addChild(transcript)
-    tui.addChild(status)
     tui.addChild(editor)
+    tui.addChild(status)
     tui.addChild(hint)
   }
+
+  // 必须显式设焦点：TUI 的 focusedComponent 初始为 null，且不会自动聚焦，
+  // 而 handleTerminalInput 在无焦点时直接丢弃按键——不设的话输入框永远打不进字。
+  tui.setFocus(editor)
 
   const updateStatus = (): void => {
     tui.requestRender()
@@ -254,9 +268,10 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
     // turn 之间留一空行：对话的呼吸感全靠它，挤在一起会读成一段连续输出
     if (turnCount > 1) print('')
     updateStatus()
-    const turn = new TurnRenderer(tui, transcript, scrollToEnd, fns, () => terminal.columns)
+    // 先打用户消息再建渲染器：渲染器构造时就会挂 Loader，顺序反了 spinner 会跑到消息上方
+    print(fns.faint('> ') + fns.text(input))
+    const turn = new TurnRenderer(tui, transcript, fns, () => terminal.columns)
     current = turn
-    turn.echoUser(input)
     const controller = new AbortController()
     activeController = controller
     void (async () => {
@@ -267,6 +282,7 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
           else if (event.type === 'tool-result') turn.onToolResult(event.toolCallId, event.name, event.isError, event.content)
           else if (event.type === 'turn-end') {
             if (event.usage) turn.onUsage(event.usage)
+            if (event.contextTokens !== undefined) contextTokens = event.contextTokens
             turn.end(event.reason, event.error)
             break
           }

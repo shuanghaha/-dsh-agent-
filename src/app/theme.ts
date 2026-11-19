@@ -35,6 +35,8 @@ export interface Palette {
   surface: string
   /** 失败态折叠条的底色。 */
   surfaceDanger: string
+  /** 品牌标签的三段渐变色——全界面**唯一**允许渐变的地方（D36）。 */
+  brandStops: readonly [string, string, string]
 }
 
 const DARK: Palette = {
@@ -49,6 +51,7 @@ const DARK: Palette = {
   line: '#33332f',
   surface: '#2d2d26',
   surfaceDanger: '#3a2626',
+  brandStops: ['#7fb8ff', '#a78bfa', '#f0a6c0'],
 }
 
 const LIGHT: Palette = {
@@ -63,6 +66,7 @@ const LIGHT: Palette = {
   line: '#d8d4c8',
   surface: '#e5ddc9',
   surfaceDanger: '#f3d9d5',
+  brandStops: ['#2f6cb4', '#6b46c1', '#a03060'],
 }
 
 export const PALETTES: Record<ColorScheme, Palette> = { dark: DARK, light: LIGHT }
@@ -78,6 +82,11 @@ export interface ThemeFns {
   green: (s: string) => string
   /** 行级分隔线 */
   line: (s: string) => string
+  /**
+   * 任意十六进制色的前景着色。**所有颜色都必须经它**（含渐变、logo），
+   * 这样 `NO_COLOR` 才不会漏掉某个角落；`NO_COLOR` 下它是恒等函数。
+   */
+  paint: (hex: string) => (s: string) => string
   /** 当前色板，供需要背景色或组合样式的组件读取。 */
   palette: Palette
   /**
@@ -130,18 +139,19 @@ export function themeFns(scheme: ColorScheme = 'dark'): ThemeFns {
   const color = !colorsDisabled()
   let cached: TerminalColorMode | null = null
   const mode = (): TerminalColorMode => (cached ??= getTerminalColorMode())
-  const fg = (hex: string) => (s: string) => (color ? styleText(s, { fg: parseColor(hex) }, mode()) : s)
+  const paint = (hex: string) => (s: string) => (color ? styleText(s, { fg: parseColor(hex) }, mode()) : s)
   return {
     palette,
-    text: fg(palette.text),
-    dim: fg(palette.dim),
-    faint: fg(palette.faint),
-    orange: fg(palette.orange),
-    blue: fg(palette.blue),
-    yellow: fg(palette.yellow),
-    red: fg(palette.red),
-    green: fg(palette.green),
-    line: fg(palette.line),
+    paint,
+    text: paint(palette.text),
+    dim: paint(palette.dim),
+    faint: paint(palette.faint),
+    orange: paint(palette.orange),
+    blue: paint(palette.blue),
+    yellow: paint(palette.yellow),
+    red: paint(palette.red),
+    green: paint(palette.green),
+    line: paint(palette.line),
     toolRow(text: string, failed: boolean): string {
       if (!color) return `▌${text}`
       const bg = failed ? palette.surfaceDanger : palette.surface

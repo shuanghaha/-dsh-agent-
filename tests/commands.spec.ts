@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { CombinedAutocompleteProvider } from '@earendil-works/pi-tui'
+import { CombinedAutocompleteProvider, visibleWidth } from '@earendil-works/pi-tui'
 import {
   createCommands,
   findCommand,
@@ -62,7 +62,8 @@ test('formatHelp 每条命令一行，名字补斜杠，描述列对齐', () => 
   assert.equal(lines.length, commands.length)
   for (const command of commands) assert.ok(lines.some((line) => line.includes(`/${command.name}`)))
   // 描述文本在每行里的起始列必须一致（padding 会吃掉双空格，不能按空格数判断）
-  const columns = lines.map((line, index) => line.lastIndexOf(commands[index]!.description))
+  // 用显示列比较：标签里有 CJK，字符下标与显示列不是一回事
+  const columns = lines.map((line, index) => visibleWidth(line.slice(0, line.lastIndexOf(commands[index]!.description))))
   assert.equal(new Set(columns).size, 1, '描述列应对齐')
   assert.ok(columns[0]! > 2, '描述前应有缩进与分隔')
 })

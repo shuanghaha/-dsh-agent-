@@ -121,3 +121,13 @@ test('未设 NO_COLOR 时颜色函数确实产出 ANSI（否则上面的测试�
     if (previous !== undefined) process.env.NO_COLOR = previous
   }
 })
+
+test('品牌渐变三段色都 ≥4.5（标签也是文字，装饰不能牺牲可读性）', () => {
+  for (const scheme of ['dark', 'light'] as const) {
+    const stops = PALETTES[scheme].brandStops
+    for (const hex of stops) {
+      const ratio = contrast(hex, BACKGROUND[scheme])
+      assert.ok(ratio >= 4.5, `${scheme} 渐变 ${hex} 对比度 ${ratio.toFixed(2)} < 4.5`)
+    }
+  }
+})

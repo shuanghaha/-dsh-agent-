@@ -107,3 +107,47 @@ test('CLI --session 跨进程恢复历史', async () => {
     await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
   }
 })
+
+test('CLI -p 把后面的词当作 one-shot 提示词', async () => {
+  let requestBody: Record<string, unknown> | undefined
+  const server: Server = createServer((request, response) => {
+    const chunks: Buffer[] = []
+    request.on('data', (chunk: Buffer) => chunks.push(chunk))
+    request.on('end', () => {
+      requestBody = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>
+      response.writeHead(200, { 'content-type': 'text/event-stream' })
+      response.end(
+        'data: {"choices":[{"delta":{"content":"pong"}}]}\n\n' +
+          'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n' +
+          'data: [DONE]\n\n',
+      )
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+
+  try {
+    const address = server.address()
+    assert.ok(address && typeof address === 'object')
+    const { stdout } = await run(
+      process.execPath,
+      ['--import', 'tsx/esm', 'src/cli/bin.ts', '-p', 'say hello'],
+      {
+        cwd: root,
+        env: {
+          ...process.env,
+          DEEPSEEK_API_KEY: 'test-key',
+          DEEPSEEK_BASE_URL: `http://127.0.0.1:${address.port}`,
+          DEEPSEEK_MODEL: 'fake-model',
+          TAVILY_API_KEY: '',
+        },
+        timeout: 20_000,
+      },
+    )
+
+    assert.equal(stdout.trim(), 'pong')
+    const messages = requestBody?.messages as Array<{ role: string; content: string }>
+    assert.equal(messages[1]?.content, 'say hello')
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
+  }
+})

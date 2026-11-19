@@ -44,6 +44,11 @@ function parseArgs(argv: string[]): Args {
     const arg = argv[index]!
     if (arg === '--help' || arg === '-h') args.help = true
     else if (arg === '--version' || arg === '-v') args.version = true
+    else if (arg === '-p' || arg === '--prompt') {
+      const value = argv[++index]
+      if (!value) throw new Error(`${arg} requires a prompt`)
+      args.prompt.push(value)
+    } else if (arg.startsWith('--prompt=')) args.prompt.push(arg.slice('--prompt='.length))
     else if (arg === '--patch') {
       const value = argv[++index]
       if (!value) throw new Error('--patch requires a file path')
@@ -69,7 +74,8 @@ function usage(): string {
     'Usage: dsh-mini [options] [prompt...]',
     '',
     'Options:',
-    '  -p, --patch <file>     insert extra composition rows from a YAML patch',
+    '  -p, --prompt <text>    run one prompt and exit (one-shot)',
+    '  --patch <file>         insert extra composition rows from a YAML patch',
     '  --session <id>         resume or name a session; enables JSONL persistence',
     '  --session-dir <dir>    session directory for --session (default .local/sessions)',
     '  -h, --help             show this help',
@@ -287,7 +293,6 @@ async function main(): Promise<number> {
   })
   await ctx.sessions.flush()
   return code
-  return 0
 }
 
 main()

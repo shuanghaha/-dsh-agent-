@@ -6,7 +6,7 @@
 
 | 文件 | 行数 | 职责 |
 | --- | --- | --- |
-| `bin.ts` | 316 | 参数解析、`.env` 加载、插件名解析（`dsh-mini/<模块>` → 源码/产物）、装载、三种运行模式、结构化错误输出 |
+| `bin.ts` | 307 | 参数解析、`.env` 加载、插件名解析（`dsh-mini/<模块>` → 源码/产物）、装载、三种运行模式、结构化错误输出 |
 
 单文件模块，无内部依赖。
 
@@ -46,13 +46,14 @@
 ## 契约
 
 - `bin.dsh-mini → lib/cli/bin.js`；源码模式跑 `src/cli/bin.ts`
-- 参数：`--patch <file>`、`--session <id>`、`--session-dir <dir>`、`--help`、`--version`
+- 参数：`-p/--prompt <text>`（one-shot）、`--patch <file>`、`--session <id>`、`--session-dir <dir>`、`--help`、`--version`
 - 无参数 + TTY → REPL；管道 → stdin；带 prompt → 一次执行
 
 ## 使用示例
 
 ```bash
 dsh-mini "总结 README.md"
+dsh-mini -p "总结 README.md"
 dsh-mini --session work "继续上次的话题"
 echo "解释这段代码" | dsh-mini
 dsh-mini --patch extra.yml "任务"

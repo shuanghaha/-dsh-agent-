@@ -82,7 +82,10 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
     if (finished) return
     finished = true
     await ctx.sessions.flush()
-    tui.stop()
+    // preserveScreen 在这里的含义是「退出时不要回写画面」：默认 stop() 会把最后一帧整屏
+    // 重新打印到主缓冲区（header / 状态行 / 输入框边线 / 提示行），每退出一次就在
+    // scrollback 里留一块残影。终端模式恢复与它无关，stop() 两种模式都会做。
+    tui.stop({ preserveScreen: true })
     settle?.(code)
   }
 

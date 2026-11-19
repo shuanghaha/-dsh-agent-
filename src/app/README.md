@@ -165,6 +165,7 @@ node --import tsx/esm src/cli/bin.ts --session work
 - `Editor` 自绘上下两条细线（各占 1 行），dock 的 5 行预算里必须计入
 - header 是 `Component`（`render(width)` 自适应），不要用 `terminal.columns` 烘焙——`ScrollView` 会预留边距，算出来的宽度会多 1 列导致折行
 - **宽度/高度相关都要走 `render(width)`**：`terminal.columns` 只在构造时对，`ScrollView` 会预留边距；高度不够要让组件返回**零行**，别渲染空字符串（那仍然占 1 行）
+- **退出必须用 `tui.stop({ preserveScreen: true })`**：默认 `stop()` 会把最后一帧整屏回写主缓冲区，每退出一次就在 scrollback 留一块残影（header/状态行/边线/提示行）
 - 空态在首条消息与 `/clear` 之间增删，由 `index.ts` 的 `showEmpty` / `hideEmpty` 管理；`/clear` 后要重新加回
 - logo 用前景 `█` 且每像素 2 列：背景色块会被行合成器吃掉（D30）
 - 工具折叠条数据来自 session 事件，**不重复请求**；完整原始数据在 `.local/crawl/*.jsonl`

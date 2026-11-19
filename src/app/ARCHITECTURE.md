@@ -94,7 +94,11 @@ tool-result 事件 ─▶ 回查 toolEntries（按 toolCallId 精确匹配，nam
 ### 3.5 取消与退出
 
 - Ctrl+C（turn 中）→ `controller.abort()` → agent-loop 产出 `turn-end(reason: 'aborted')` → 打印 `● (cancelled)` → Editor 恢复
-- Ctrl+D / `/exit` → `ctx.sessions.flush()` → `tui.stop()`（AltScreen 恢复主缓冲）→ 进程退出
+- Ctrl+D / `/exit` → `ctx.sessions.flush()` → `tui.stop({ preserveScreen: true })` → 进程退出
+
+`preserveScreen` 在这里的含义是**不要回写画面**：默认 `stop()` 会把最后一帧整屏重新打印到主缓冲区
+（`afterTerminalStop` 里逐行 `\r\x1b[2K` + 内容），退出后 scrollback 会多出 header / 状态行 /
+输入框边线 / 提示行。终端模式恢复与这个开关无关，两种模式都由 `terminal.stop()` 负责。
 
 ### 3.6 配色自适应（暗 / 亮）
 

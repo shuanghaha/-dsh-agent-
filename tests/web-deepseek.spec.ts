@@ -1,7 +1,19 @@
 import assert from 'node:assert/strict'
-import { createServer, type Server } from 'node:http'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import test from 'node:test'
 import { createProvider } from '../src/web/web-deepseek/index.ts'
+
+// WebProvider 的 search / fetch 是可选的（seam 允许 provider 只实现一半）；
+// 这些用例测的就是 deepseek provider，所以断言能力存在而不是到处用 `!`。
+type Provider = ReturnType<typeof createProvider>
+function requireSearch(provider: Provider): NonNullable<Provider['search']> {
+  if (!provider.search) throw new Error('deepseek provider 缺少 search 能力')
+  return provider.search
+}
+function requireFetch(provider: Provider): NonNullable<Provider['fetch']> {
+  if (!provider.fetch) throw new Error('deepseek provider 缺少 fetch 能力')
+  return provider.fetch
+}
 
 const SEARCH_FIXTURE = {
   results: [
@@ -22,7 +34,10 @@ function listen(server: Server): Promise<string> {
   })
 }
 
-async function withServer(handler: (req, res) => void, run: (base: string) => Promise<void>) {
+async function withServer(
+  handler: (req: IncomingMessage, res: ServerResponse) => void,
+  run: (base: string) => Promise<void>,
+) {
   const server = createServer(handler)
   const base = await listen(server)
   try {
@@ -54,7 +69,7 @@ test('search 转发 query/count 并映射字段，无 url 的条目被丢弃', a
       const authProvider = createProvider({ endpoint: base, apiKeyEnv: 'TEST_DEEPSEEK_KEY', maxResults: 3, timeoutMs: 5000 })
       void provider
 
-      const results = await authProvider.search({ query: 'imdb top', maxResults: 3 })
+      const results = await requireSearch(authProvider)({ query: 'imdb top', maxResults: 3 })
       assert.deepEqual(results, [
         { title: 'A', url: 'https://a.example', content: 'summary-a' },
         { title: 'B', url: 'https://b.example', content: 'snip-b' },
@@ -80,7 +95,7 @@ test('fetch 返回 markdown 正文', async () => {
     async (base) => {
       ;(process.env as Record<string, string | undefined>)['TEST_DEEPSEEK_KEY'] = 'test-key'
       const provider = createProvider({ endpoint: base, apiKeyEnv: 'TEST_DEEPSEEK_KEY', maxResults: 3, timeoutMs: 5000 })
-      const result = await provider.fetch({ url: 'https://example.com' })
+      const result = await requireFetch(provider)({ url: 'https://example.com' })
       assert.deepEqual(result, {
         url: 'https://example.com',
         title: 'Example',
@@ -95,5 +110,8 @@ test('fetch 返回 markdown 正文', async () => {
 
 test('缺 key 时抛出明确错误', async () => {
   const provider = createProvider({ endpoint: 'http://127.0.0.1:1', apiKeyEnv: 'DEFINITELY_MISSING_KEY', maxResults: 3, timeoutMs: 1000 })
-  await assert.rejects(() => provider.search({ query: 'x' }), /Missing API key: set DEFINITELY_MISSING_KEY/)
+  await assert.rejects(
+    () => requireSearch(provider)({ query: 'x' }),
+    /Missing API key: set DEFINITELY_MISSING_KEY/,
+  )
 })

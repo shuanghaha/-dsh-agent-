@@ -7,7 +7,6 @@ import * as agentLoop from '../src/core/agent-loop/index.ts'
 import * as tools from '../src/core/tools/index.ts'
 import * as systemPrompt from '../src/core/system-prompt/index.ts'
 import * as llm from '../src/llm/llm/index.ts'
-import * as llm from '../src/llm/llm/index.ts'
 import * as toolTask from '../src/core/tool-task/index.ts'
 import type { LlmAdapter, StreamEvent, StreamRequest } from '../src/llm/llm/index.ts'
 

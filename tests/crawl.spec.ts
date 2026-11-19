@@ -21,7 +21,8 @@ interface FakeOptions {
 function fakeAdapter(name: string, options: FakeOptions = {}): CrawlAdapter {
   return {
     name,
-    primary: options.primary,
+    // exactOptionalPropertyTypes：可选属性不能显式给 undefined，只能省略
+    ...(options.primary === undefined ? {} : { primary: options.primary }),
     key: (node: CrawlNode) => node.label.toLowerCase().replace(/[-_.]+/g, '-'),
     async expand(node) {
       if (options.throwOn?.includes(node.label)) throw new Error(`boom:${node.label}`)

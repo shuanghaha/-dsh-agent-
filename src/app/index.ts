@@ -177,6 +177,8 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
     return tail.length ? left + '  ' + fns.faint(tail.join(' · ')) : left
   })
 
+  // shortcut: dock 是 5 行（Editor 自绘上下两条边线各占 1 行）；要压到 3 行必须
+  // 连边框绘制一起覆写，等屏幕高度成为真实痛点时再动。
   const editor = new BoxedEditor(tui, editorTheme(fns) as never, { paddingX: 1 })
   const hint = new Line(() => {
     if (!showHint(terminal.rows)) return null
@@ -232,6 +234,8 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
       updateStatus()
       scrollToEnd()
     },
+    // shortcut: 只能展开最近一轮的条目（current 只留最后一个渲染器）；
+    // 跨轮回溯需把 ToolEntry 提到 index 层统一管理，等有人真的要回看多轮时再升级。
     expand: (index = 1) => current?.expand(index) ?? false,
   }
 

@@ -1,10 +1,11 @@
 # dsh-mini TUI 设计规范
 
-> 版本：**4.1**　日期：2026-11-19　状态：**设计定稿；P1 已实现，P2–P5 待开工**
+> 版本：**4.2**　日期：2026-11-19　状态：**P1 / P2 / P2b 已实现；P3–P5 待开工**
 > 本轮依据：**v3.1 实现的真机截图复盘**（用户实拍，Ubuntu + 亮底终端）+ 业界 TUI 实践
 > 实现载体：pi-tui（`@earendil-works/pi-tui@1.5.2`）
 > 相对 v3.1 的性质：**改版**，不是微调。v3.1 解决的是"有没有"（结构、流式、折叠），v4 解决的是"在这个终端里成不成立"（可读性、密度、尺寸适配）。
 > v4.1 变更：Q1–Q4 已裁决（全部取推荐项，见 11.5）；P1 双主题已落地（见 11.1 / 12.1 D24–D25）。
+> v4.2 变更：功能入口改为**斜杠命令**（7.3 新增，D26），移除 `Ctrl+O`；header 压到 1 行；dock 由 7 行降到 5 行并承认 `Editor` 边线（D28）。
 
 ---
 
@@ -83,42 +84,44 @@
 固定三区，**位置永不变化**（空间一致性：用户第一次就建立心理地图）。
 
 ```
-┌─ A. header ──────────── 1 行（空态时扩展为品牌区）────────────┐
-│ ▍dsh v0.1.0                          deepseek-v4-flash · work │
-└───────────────────────────────────────────────────────────────┘
-┌─ B. transcript ──────── 弹性（grow），可滚动 ──────────────────┐
-│                                                               │
-│ > 查 requests 的依赖树 depth 1                                 │
-│ ▓ crawl_seed {"seed":["requests"],"depth":1}  1.8s  ctrl+o    │
-│ ● 共 5 个节点，双源核验 100%，3 处 license 冲突：…             │
-│                                                               │
-│ > 再看看 crawl 域的测试覆盖率                                   │
-│ ● …                                                           │
-│                                                               │
-└───────────────────────────────────────────────────────────────┘
-┌─ C. dock ────────────── 固定 3 行 ────────────────────────────┐
-│ ● idle   0 turns · 0 tools · — tok/s          tools sessions  │
-│ > ▏                                                           │
-│ ▶ esc 中断 · ctrl+o 展开 · /help 命令                          │
-└───────────────────────────────────────────────────────────────┘
+ A. header ───────────────────────── 1 行 ─────────────────────────
+ ▍dsh v0.1.0                          deepseek-v4-flash · work
+ /root/deepseekharness_demo01  · /help 查看命令      ← 一次性引导行，随消息滚走
+
+ B. transcript ───────────────────── 弹性（grow）─────────────────
+ > 查 requests 的依赖树 depth 1
+ ▓ crawl_seed {"seed":["requests"]}  1.8s  (/expand 查看)
+ ● 共 5 个节点，双源核验 100%，3 处 license 冲突：…
+ > 再看看 crawl 域的测试覆盖率
+ ● …
+
+ C. dock ─────────────────────────── 5 行（含 Editor 上下边线）─────
+ ● idle  0 turns · 0 tools
+ ─────────────────────────────────────────────────────────────────
+ > ▏
+ ─────────────────────────────────────────────────────────────────
+ ▶ esc 清空/中断 · /help 命令 · ctrl+c 中断，两次退出
 ```
 
 ### 4.2 分区职责
 
 | 区 | 高度 | 内容 | 滚动 |
 | --- | --- | --- | --- |
-| A header | 1 行（`<24` 行高时同样 1 行） | 品牌（`▍dsh` + 版本，左）· 模型 + 会话（右，窄屏省略） | 固定 |
-| B transcript | 弹性，`basis:0 grow:1 minSize:1` | 消息流、工具条、通知行、空态 | `ScrollView`，`follow:'end'` + 显式滚尾 |
-| C dock | 3 行，`basis:'auto' shrink:0` | 统计行 / 输入行 / 提示行 | 固定 |
+| A header | 1 行（任何高度都是 1 行） | 品牌（`▍dsh` + 版本，左）· 模型 + 会话（右，窄屏依次退化） | 固定 |
+| B transcript | 弹性，`basis:0 grow:1 minSize:1` | 一次性引导行、消息流、工具条、通知行、空态 | `ScrollView`，`follow:'end'` + 显式滚尾 |
+| C dock | 5 行，`basis:'auto' shrink:0` | 状态行（1）/ 输入（Editor 3）/ 提示行（1） | 固定 |
+
+> **dock 为什么是 5 行而不是 3 行**：`Editor` 自绘上下两条边线，各占 1 行，且是 `protected` 方法、
+> 没有开关。3 行预算在 stock `Editor` 下不可达（D28）。若要真的 3 行，需 fork `Editor` 去掉边框绘制。
 
 ### 4.3 行数预算
 
 | 终端高 | header | transcript | dock | 余量 |
 | --- | --- | --- | --- | --- |
-| 24 | 1 | 20 | 3 | — |
-| 30 | 1 | 26 | 3 | — |
-| 40 | 1 | 36 | 3 | — |
-| ≥50 | 1 | H−4 | 3 | 不额外加 padding（终端不是网页，空行是浪费） |
+| 24 | 1 | 18 | 5 | — |
+| 30 | 1 | 24 | 5 | — |
+| 40 | 1 | 34 | 5 | — |
+| ≥50 | 1 | H−6 | 5 | 不额外加 padding（终端不是网页，空行是浪费） |
 
 **约束**：transcript 永远优先拿空间。任何新增常驻元素都必须从 dock 里扣除，不得侵入 transcript。
 
@@ -211,7 +214,7 @@
 | 多行 | 首行 `> `，续行 3 空格对齐；超过视口 1/3 内部滚动 | Shift/Alt+Enter 换行 |
 | busy | `> ` 转 `accent`，行尾右侧 `⋯`（不闪） | 可继续输入但 Enter 不发送；输入内容保留 |
 | disabled | 整行 `muted` | 仅在退出流程中出现（<200ms） |
-| 空 | 显示 placeholder `问点什么，或 /help`（muted） | 不遮光标 |
+| 空 | 显示 placeholder `问点什么，或输入 / 看命令`（muted） | 不遮光标 |
 
 **约束**：输入行宽度铺满 transcript 宽度，不做居中窄栏（终端里居中文本会破坏左对齐阅读线）。
 
@@ -220,7 +223,7 @@
 | 状态 | 视觉 |
 | --- | --- |
 | running | `▓ ` + `secondary` 工具名 + `muted` 参数摘要 + 右侧 spinner（80ms 帧） |
-| ok | 同上去掉 spinner，右侧补耗时 `1.8s`；**仅当有 detail 时**显示 `ctrl+o` |
+| ok | 同上去掉 spinner，右侧补耗时 `1.8s`；**仅当有 detail 时**追加 `/expand 查看` |
 | error | `▓ ✗ ` + `danger` 工具名 + 首行错误（≤60 字）；底色 `danger` 10% 混 `surface` |
 | expanded | 工具条不变，其下插入详情块：首列 `│`（`border`），正文 `secondary`，最多 12 行，超出以 `  … (+N 行)` 收尾 |
 | truncated | 参数摘要 >2 行不换行，直接 `…`（摘要永不占两行） |
@@ -271,7 +274,7 @@
 | tool-call | ≤1 帧 | 工具条立即出现（参数可能尚未生成完，先显示工具名） |
 | tool-result | ≤1 帧 | 工具条原地更新为 ok/error |
 | turn-end | ≤1 帧 | 状态点回 `idle`，统计行数字更新 |
-| 取消（Esc/Ctrl+C） | ≤1 帧 | 状态点转 `accent`→`idle`，打印 `● (已取消)` muted |
+| 取消（Ctrl+C） | ≤1 帧 | 状态点转 `accent`→`idle`，打印 `● (已取消)` muted |
 
 **禁止**：任何超过 1 帧的"无反馈等待"。工具执行慢时工具条的 spinner 必须已经在转。
 
@@ -289,21 +292,42 @@
 
 错误必须留在 transcript（可回溯），不做"3 秒后消失"的临时行。
 
-### 7.3 按键矩阵
+### 7.3 斜杠命令（唯一的功能入口）
 
-| 按键 | 输入态 | turn 中 | 说明 |
-| --- | --- | --- | --- |
-| Enter | 发送 | 忽略（缓冲） | — |
-| Shift/Alt+Enter | 换行 | — | Editor 原生 |
-| ↑/↓ | 历史 / 多行移动 | — | — |
-| Esc | 清空输入 | **中断 turn** | 主中断键 |
-| Ctrl+C | 清空；1s 内两次退出 | 中断 | 与 Esc 等价的中断入口 |
-| Ctrl+O | — | 展开/收起最近工具条 | 仅当存在 detail 时生效 |
-| Ctrl+D | 退出 | 中断后退出 | 退出前 `sessions.flush()` |
-| `/help` | 全部按键 + 命令 | 同左 | 唯一的全量入口 |
-| `/exit` `/quit` | 退出 | — | — |
+**原则**：功能不绑按键。所有可执行动作都是命令，输入 `/` 即弹出候选（pi-tui 原生斜杠补全），
+`/help` 由注册表自动生成——加一条命令是注册一行，不是再写一个 `if`。
 
-**底部提示行只放 3 项**（Esc / Ctrl+O / `/help`），随焦点上下文变化（idle 显示 `Esc 清空`，busy 显示 `Esc 中断`）。
+| 命令 | 参数 | 作用 |
+| --- | --- | --- |
+| `/help [命令]` | 可选 | 列出全部命令；带命令名时只看该条 |
+| `/exit`（别名 `/quit`） | — | 退出，退出前 `sessions.flush()` |
+| `/clear` | — | 清屏并复位统计（**不动会话历史**，模型上下文仍在） |
+| `/expand [序号]` | 1 = 最近 | 展开/收起第 n 条工具详情；再点同一条即收起 |
+| `/session` | — | 会话名与事件条数 |
+| `/model` | — | 当前模型 |
+| `/tools` | — | 已注册的工具列表 |
+| `/theme` | — | 当前配色方案 |
+
+- **补全**：输入 `/` 弹出全量候选（前缀模糊过滤），选中回填 `/name ` 且光标落在空格后；参数暂不做补全。
+- **未知命令不进模型**：就地报 `✗ 未知命令 /xxx · /help 查看可用命令`。拼错的命令若发给模型，既费 token 又答非所问。
+- **忙碌时可用**：命令优先于模型调用，turn 进行中也能 `/expand`、`/help`、`/exit`；只有"发给模型"这条路径在 busy 时被拦截。
+- **不做**：命令历史持久化、别名自定义、参数补全。
+
+### 7.4 终端信号（不是功能入口）
+
+只保留三个由终端语义决定、命令无法替代的键：
+
+| 键 | 作用 | 为什么不能是命令 |
+| --- | --- | --- |
+| `Esc` | 清空输入 / 中断当前轮 | 终端级"取消"，打断时来不及先敲 `/` |
+| `Ctrl+C` | 中断当前轮；空闲时连按两次退出 | 它是 SIGINT，不是应用层快捷键 |
+| `Ctrl+D` | 退出 | EOF |
+
+`Enter`（发送）、`Shift/Alt+Enter`（换行）、`↑/↓`（历史/多行）、`Tab`（补全）属于 `Editor` 的文本编辑语义，不算功能入口。
+
+**已移除**：`Ctrl+O` 展开工具 —— 改由 `/expand` 承担。
+
+**底部提示行只放 3 项**：`esc 清空/中断 · /help 命令 · ctrl+c 中断，两次退出`。
 
 ---
 
@@ -311,7 +335,7 @@
 
 | 规则 | 取值 |
 | --- | --- |
-| 常驻 chrome | ≤4 行（header 1 + dock 3） |
+| 常驻 chrome | ≤6 行（header 1 + dock 5，含 `Editor` 两条边线） |
 | 工具参数摘要 | `≥100` 列：60 字；`72–99`：40 字；`<72`：24 字；超长一律 `…` |
 | 工具错误行 | ≤60 字（首行错误） |
 | 通知行 | 1 行，超宽截断 |
@@ -322,7 +346,7 @@
 
 **密度自检**：`80×24` 下必须能同时看到 2 个完整 turn 的骨架（用户消息 + 工具条 + 回复首行）。做不到就说明 chrome 或摘要超预算。
 
-**折叠优先于省略**：默认折叠详情的成本（一次 Ctrl+O）远低于默认省略的成本（信息永久丢失）。
+**折叠优先于省略**：默认折叠详情的成本（一次 /expand）远低于默认省略的成本（信息永久丢失）。
 
 ---
 
@@ -339,14 +363,14 @@
 
 ### 9.2 状态行的渐进裁剪顺序
 
-从右往左删：`命令词 → 缓存% → tok/s → tools 计数 → 轮数`。`● 状态` 永远保留。
+从右往左删：`缓存% → tok/s → 累计 tok → tools 计数 → 轮数`。`● 状态` 永远保留。
 
 ### 9.3 高度断点
 
 | 断点 | 变化 |
 | --- | --- |
-| `<20` | 隐藏提示行（dock 降为 2 行）；空态 logo 降为 1 行文字 |
-| `20–27` | 标准三行 dock；空态 logo 3 行 |
+| `<20` | 隐藏提示行（dock 降为 4 行）；空态 logo 降为 1 行文字 |
+| `20–27` | 标准 dock（5 行）；空态 logo 3 行 |
 | `≥28` | 空态 logo 3 行 + 引导 3 行 + 示例 1 行 |
 
 ### 9.4 两套基准 ASCII
@@ -354,37 +378,39 @@
 **80×24（紧凑下限，必须可用）**
 
 ```
-▍dsh v0.1.0                          deepseek-v4-flash
+▍dsh v0.1.0                          deepseek-v4-flash · work
+/root/deepseekharness_demo01  · /help 查看命令
 
 > 查 requests 依赖树
-▓ crawl_seed {"seed":["requests"]}…  1.8s  ctrl+o
+▓ crawl_seed {"seed":["requests"]}  1.8s  (/expand 查看)
 ● 共 5 个节点，双源核验 100%，3 处
   license 冲突：tzdata / urllib3 / idna
-  ⚠ 2 处为 adapter 缺失，已标 model
 
-> _
-● idle  1 turns · 1 tools              tools sessions
+● idle  1 turns · 1 tools
+────────────────────────────────────────────────────────────────
 > ▏
-▶ esc 清空 · /help 命令
+────────────────────────────────────────────────────────────────
+▶ esc 清空/中断 · /help 命令 · ctrl+c 中断，两次退出
 ```
 
 **140×40（舒展）**
 
 ```
-▍dsh v0.1.0                          deepseek-v4-flash · work · ~/deepseekharness_demo01
+▍dsh v0.1.0                                    deepseek-v4-flash · work
+/root/deepseekharness_demo01  · /help 查看命令
 
 > 查 requests 的依赖树 depth 1，告我哪些包 license 冲突
-
-▓ crawl_seed {"seed":["requests"],"depth":1}                    2.4s  12 nodes  ctrl+o
-
+▓ crawl_seed {"seed":["requests"],"depth":1}  2.4s 12 nodes  (/expand 查看)
 ● requests 树共 5 个节点，双源核验 100%，发现 3 处 license 冲突：
-  · tzdata     PSF-2.0 vs Apache-2.0
-  · urllib3    MIT vs Apache-2.0
-  · idna       BSD-3-Clause vs BSD-3-Clause（归一化后一致）
+  · tzdata   PSF-2.0 vs Apache-2.0
+  · urllib3  MIT vs Apache-2.0
+  · idna     BSD-3-Clause vs BSD-3-Clause（归一化后一致）
 
-● idle  3 turns · 7 tools · 41 tok/s · 812 tok · 缓存 96%   tools sessions replay
+● idle  3 turns · 7 tools · 812 tok · 41 tok/s · 缓存 96%
+────────────────────────────────────────────────────────────────────────────
 > ▏
-▶ esc 清空 · ctrl+o 展开 · /help 命令
+────────────────────────────────────────────────────────────────────────────
+▶ esc 清空/中断 · /help 命令 · ctrl+c 中断，两次退出
 ```
 
 ### 9.5 适配规则
@@ -406,10 +432,11 @@
 | 品牌 | 5 行像素 logo + 3 行信息，2 行悬空 | header 降为 **1 行文字**；像素 logo 仅在空态出现 | `src/app/brand.ts`、`src/app/index.ts` |
 | logo 渲染 | 前景 `█` 字形，笔画留缝、不可辨识 | 背景色块（`\x1b[48;2;…m` + 空格），或空态直接不用像素 | `src/app/brand.ts` |
 | 输入 | 无前缀、块状光标像坏字符 | `> ` muted 前缀 + 细光标 `▏`，宽度铺满 | `src/app/index.ts`（`editorTheme`） |
-| 底部 | 5 行堆叠（统计/命令词/effort/输入/提示） | **3 行**：统计行（右并命令词）、输入行、提示行 | `src/app/index.ts` |
-| 快捷键 | 顶部一行 + 底部一行重复 | 只留底部一行；`/help` 全量 | `src/app/index.ts` |
+| 底部 | 5 行堆叠（统计 / 命令词 / effort / 输入 / 提示），其中命令词与 effort 全是不存在的功能占位 | **5 行但结构不同**：状态行（1）+ Editor（3，含自绘边线）+ 提示行（1）；占位全部删除 | `src/app/index.ts` |
+| 功能入口 | 只有硬编码的 `/exit`、`/quit`、`/help` 三个字符串比较；展开工具靠 `Ctrl+O` | **命令注册表**：`/` 补全候选、`/help` 自动生成、未知命令就地提示、8 条内置命令 | `src/app/commands.ts`、`src/app/index.ts` |
+| 快捷键 | 顶部一行 + 底部一行重复，且 `Ctrl+O` 是唯一入口 | 删除顶部行；功能一律命令化，只留 Esc / Ctrl+C / Ctrl+D 三个终端信号 | `src/app/index.ts` |
 | 空态 | 整屏留白 | 3 行 logo + 一句能力说明 + 3 条示例 | `src/app/index.ts`、`src/app/brand.ts` |
-| 统计 | `$--` 占位 + `1 turn` 硬编码 | 未实现的指标不显示；轮数用真实计数 | `src/app/mapping.ts`、`src/app/index.ts` |
+| 统计 | `$--` 占位 + `1 turn` 硬编码 + `● medium · /effort` 假开关 | 已改为真实计数与真实 token；未实现的指标不显示 | `src/app/index.ts`、`src/app/mapping.ts` |
 | 尺寸适配 | 无 | 宽度 4 档 + 高度 3 档（第 9 节） | `src/app/index.ts`、`src/app/mapping.ts` |
 | 工具结果定位 | 已按 `toolCallId`（本次已修） | 保持；补充"原地更新、不新增行"约束 | `src/app/mapping.ts` |
 | 文档一致性 | D10 要求背景色块，代码用前景字形 | 本文以代码现实为准重写，并在 D15 记录取舍 | `docs/tui.md` |
@@ -423,19 +450,22 @@
 | 批次 | 内容 | 验收 | 预估改动面 |
 | --- | --- | --- | --- |
 | **P1** ✅ 已实现 | 双主题色板 + 背景探测 | 亮/暗终端各截图，对比度达标（G1） | `theme.ts`（色板）+ `mapping.ts`/`replay.ts`（改走 `fns.toolRow`）+ `index.ts`（探测时序）+ 新增 `tests/theme.spec.ts` |
-| **P2** | header 降为 1 行 + dock 压到 3 行 + 去重快捷键行 | `80×24` 消息区 ≥16 行（G4/G5） | `index.ts` 布局树、`brand.ts` |
+| **P2** ✅ 已实现 | header 降为 1 行 + dock 去重（7 → 5 行）+ 删除重复的顶部快捷键行。3 行目标因 `Editor` 自带两条边线不可达，改记 D28 | `80×24` 消息区 ≥18 行（G4/G5） | `index.ts` 布局树、`brand.ts` |
+| **P2b** ✅ 已实现（新增批次） | 斜杠命令体系：注册表 + `/` 补全 + 8 条内置命令 + 未知命令拦截；移除 `Ctrl+O` | `/exit` 退出、`/` 弹出候选、未知命令不进模型、busy 时命令仍可用 | 新增 `commands.ts`、`index.ts`、`mapping.ts` |
 | **P3** | 空态（含像素 logo 背景色块渲染） | 空态含身份/能力/入口（G6）；logo 可辨识（G2） | `index.ts`、`brand.ts` |
 | **P4** | 宽度/高度断点 | 4 档宽度 × 3 档高度遍历截图无撕裂 | `index.ts`、`mapping.ts` |
-| **P5** | 组件状态补全（工具条 expanded/truncated、输入 busy、错误三段式） | 状态矩阵逐项走查 | `mapping.ts` |
+| **P5** | 组件状态补全（工具条 truncated、输入 busy、错误三段式） | 状态矩阵逐项走查 | `mapping.ts` |
 
-**P1 单独先做**：它收益最大、改动最小、且不碰布局，风险最低。
+已完成：**P1、P2、P2b**；剩余 **P3–P5**。
 
 ### 11.2 pi-tui 落地要点（已核对该版本 API）
 
 | 需求 | 可用能力 |
 | --- | --- |
 | 终端尺寸 | `Terminal.columns` / `Terminal.rows`；`terminal.start(onInput, onResize)` 提供 resize 回调 |
-| 亮暗探测 | `parseTerminalColorSchemeReport(data)`（OSC 11 → `'dark' \| 'light'`）；无应答时按 `getTerminalColorMode()` 与保守默认（暗底）兜底 |
+| 亮暗探测 | `tui.queryTerminalColors({ timeoutMs, onLateReply })` → `TerminalColors.background`（OSC 11/10/4）；`onTerminalColorSchemeChange` 可订阅终端主题切换 |
+| 命令补全 | `SlashCommand { name, description, argumentHint }` + `CombinedAutocompleteProvider(commands, basePath)` + `editor.setAutocompleteProvider()`；命令名**不带斜杠**，选中后自动回填 `/name ` |
+| 宽度自适应 | 自定义组件实现 `Component.render(width)`，不要用 `terminal.columns` 烘焙——`ScrollView` 会预留边距，父容器给的宽度才是真实可用宽度 |
 | 截断 | `truncateToWidth`、`visibleWidth`、`TruncatedText` 组件 |
 | 布局 | `VStack` + `StackChild { component, basis, grow, minSize, shrink }`；`isViewportTUI()` 判断是否支持布局根 |
 | 滚动 | `ScrollView(…, { follow: 'end' })` + `scrollToEnd()` 显式滚尾 |
@@ -482,7 +512,7 @@
 | --- | --- | --- | --- |
 | D14 | 主题策略 | **推翻"背景不改"**：探测 OSC 11，双色板，亮底为一等公民 | O1/O2 是根因；用户真实终端是亮底，单套暗底色板让界面整体失效 |
 | D15 | 品牌位 | 常驻 header 降为 **1 行文字**（`▍dsh vX`）；像素 logo 只在空态 | O3/O4 证明 5 行位图在 19 列内既不可辨识又制造悬空行；品牌应随空间伸缩 |
-| D16 | 底部 chrome | **固定 3 行**（统计 / 输入 / 提示），命令词并入统计行右侧 | O6：5 行堆叠在 24 行终端占 21% |
+| D16 | 底部 chrome | **5 行**（状态 1 + `Editor` 3 + 提示 1）；命令词与 effort 占位删除 | 原 7 行堆叠在 24 行终端占 29%；3 行与 stock `Editor` 共存时不可达，见 D28 |
 | D17 | 重复信息 | 删除顶部快捷键行，只留底部 3 项 + `/help` | O7 冗余；"3–5 个高频键 + 全量入口"是通行做法 |
 | D18 | 状态编码 | 颜色 **必须**配文字（`idle/running/failed`） | 色盲、16 色、`NO_COLOR` 下颜色失效 |
 | D19 | 工具条更新 | 结果**原地替换**，不新增行 | 避免 turn 内消息流跳动（流式体验的隐形杀手） |
@@ -492,6 +522,9 @@
 | D23 | 空态 | 必须有身份 / 能力 / 入口三要素 | O8 冷启动空白是可用性缺口，不是审美问题 |
 | D24 | Q1–Q4 裁决 | 全部取推荐项：logo 只留空态、输入无边框、提示行常驻、不做 `?` 浮层 | 用户 2026-11-19 确认"按推荐的来" |
 | D25 | 配色注入与探测时序 | `themeFns(scheme)` 注入色板；时序为 `tui.start()` → `queryTerminalColors` → 建组件 | 组件构造时把 ANSI 烘焙进字符串，配色必须在建组件前确定；而 OSC 11 的回复要 start 之后才进得来 |
+| D26 | 功能入口 | **一律斜杠命令**，不设功能快捷键；`/help` 由注册表生成，输入 `/` 弹补全 | 用户要求对齐主流模型厂商（Codex / Claude Code / Gemini CLI）：命令可发现、可列全、加一条是注册一行；快捷键不可发现，且易与终端/多路复用器冲突 |
+| D27 | header 宽度 | 用 `Component.render(width)` 取真实宽度，不用 `terminal.columns` 烘焙 | 实测 `ScrollView` 会预留边距，按终端列数算会多 1 列，导致 header 折行 |
+| D28 | dock 行数 | **承认为 5 行**：`Editor` 自绘上下边线各 1 行且无开关；要 3 行必须 fork `Editor` | pty 输出实测到两条 `────`；预算写错比多占 2 行更糟——后续所有行数推导都会错 |
 
 ### 12.2 对 v3.x 决策的影响
 
@@ -504,24 +537,30 @@
 | D9 像素 logo | **修订**：位图保留，但只在空态展示（D15） |
 | D10 logo 用背景色块 | **保留且强化**：明确"禁止 `█` 前景字符"，代码需回正 |
 | D11 ScrollView 显式滚尾 | **保留** |
-| D13 统计行 + 圆角输入框 + 模式行组合 | **修订**：合并为 3 行 dock；圆角框降级为待决策 Q2 |
+| D13 统计行 + 圆角输入框 + 模式行组合 | **修订**：dock 为 5 行（含 `Editor` 边线，D28）；圆角框按 Q2 作废 |
 
 ---
 
 ## 13. 验收清单
 
-实现完成后逐项勾选，任一项不通过则视为未交付：
+实现完成后逐项勾选，任一项不通过则视为未交付。**已勾选的是 v4.1 / v4.2 已完成的批次**。
 
-- [ ] 亮底终端：正文/次要/弱化对比度 ≥ 7:1 / 4.5:1 / 3:1
-- [ ] 暗底终端：同上
+- [x] 亮底终端：正文/次要/弱化对比度 ≥ 7:1 / 4.5:1 / 3:1（`tests/theme.spec.ts` 锁定）
+- [x] 暗底终端：同上
+- [x] header 单行、右对齐、不折行（80 列实测）
+- [x] `$--` / `medium` / `effort` / `ctrl+o` 等假信息清除
+- [x] `/exit` 与 `/quit` 退出；未知命令就地提示、不进模型
+- [x] 输入 `/` 弹出命令候选，选中回填 `/name `
+- [x] 命令在 turn 进行中仍可用（`/expand`、`/help`、`/exit`）
+- [x] `1 turn` 硬编码改为计数；token/缓存只在有数据时显示
 - [ ] `NO_COLOR=1`：三区结构、消息角色、工具状态全部可辨
-- [ ] `80×24`：2 个完整 turn 可见，无换行撕裂、无横向截断
-- [ ] `140×40`：与 9.4 基准图一致
-- [ ] 空态：3 秒内能说出"这是什么 / 能干什么 / 怎么开始"
-- [ ] 品牌 logo：肉眼 3 秒内读出 `DSH`（若 Q1 选 B 则跳过）
-- [ ] Enter 到 spinner 出现 ≤1 帧，无空白等待
-- [ ] 工具结果原地更新，消息流不跳动
-- [ ] 错误三段式：有原因、有下一步
-- [ ] 状态点同时有颜色与文字
+- [ ] `80×24`：2 个完整 turn 可见，无换行撕裂、无横向截断（P4）
+- [ ] `140×40`：与 9.4 基准图一致（P4）
+- [ ] 空态：3 秒内能说出"这是什么 / 能干什么 / 怎么开始"（P3）
+- [ ] 品牌 logo：肉眼 3 秒内读出 `DSH`（P3，若 Q1 选 B 则跳过）
+- [x] Enter 到 spinner 出现 ≤1 帧，无空白等待
+- [x] 工具结果原地更新，消息流不跳动
+- [ ] 错误三段式：有原因、有下一步（P5）
+- [x] 状态点同时有颜色与文字
 - [ ] resize 时布局重排、不丢输入缓冲与滚动位置
 - [ ] `/help` 覆盖全部按键，且与实际行为一致

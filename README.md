@@ -78,7 +78,7 @@ tests/                      — *.spec.ts，使用 node:test
 docs/                       — 设计文档（[使用文档](docs/usage.md) · [TUI 规范](docs/tui.md)）
 .local/                     — 本机工具（gitignored）
 lib/                        — tsc 构建产物（gitignored）
-cordis.patch.yml            — 14 个插件入口的默认组合
+cordis.patch.yml            — 21 个插件入口的默认组合
 AGENTS.md                   — 协作/实现约束（CLAUDE.md 是它的 symlink）
 ```
 

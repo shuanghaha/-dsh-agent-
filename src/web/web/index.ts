@@ -6,7 +6,7 @@
  */
 
 import type { Context } from 'cordis'
-import type { WebErrorCode, WebProvider } from './types.ts'
+import type { SearchResult, WebErrorCode, WebProvider } from './types.ts'
 
 export * from './types.ts'
 
@@ -49,13 +49,18 @@ export function apply(ctx: Context): void {
       )
       if (!candidates.length) throw new WebError("unavailable", "no web search provider is registered")
       let lastError: unknown
+      let lastEmpty: SearchResult[] | undefined
       for (const search of candidates) {
         try {
-          return await search(request)
+          const results = await search(request)
+          // 零结果也算“这个 provider 没答上来”：继续问下一个，全部落空才如实返回空
+          if (results.length) return results
+          lastEmpty ??= results
         } catch (error) {
           lastError = error // 主通道失败自动切下一个 provider（failover）
         }
       }
+      if (lastEmpty) return lastEmpty
       throw lastError ?? new WebError("unavailable", "all web search providers failed")
     },
     async fetch(request) {

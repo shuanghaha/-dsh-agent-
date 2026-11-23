@@ -265,3 +265,21 @@ test('fetch 同样支持 failover', async () => {
   const result = await ctx.web.fetch({ url: 'https://ok.example' })
   assert.equal(result.content, 'ok')
 })
+
+test('search 返回零结果时也 failover 到下一个 provider', async () => {
+  const ctx = new Context()
+  await ctx.plugin(web)
+  ctx.web.use({ search: async () => [] })
+  ctx.web.use({ search: async () => [{ title: 'tavily-hit', url: 'https://t.example', content: 'x' }] })
+  const results = await ctx.web.search({ query: 'q' })
+  assert.equal(results[0]!.title, 'tavily-hit')
+})
+
+test('所有 provider 都返回零结果时如实返回空（不抛错）', async () => {
+  const ctx = new Context()
+  await ctx.plugin(web)
+  ctx.web.use({ search: async () => [] })
+  ctx.web.use({ search: async () => [] })
+  const results = await ctx.web.search({ query: 'q' })
+  assert.equal(results.length, 0)
+})

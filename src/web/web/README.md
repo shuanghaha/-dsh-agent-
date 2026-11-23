@@ -65,3 +65,5 @@ const page = await ctx.web.fetch({ url: 'https://example.com' })
 - 无可用 provider 抛 `WebError('unavailable')`，不返回空数组
 - `WebErrorCode` 是稳定契约，上层按码分支，不匹配 message 文本
 - 一个 provider 可同时实现 search 与 fetch
+
+> 搜索的 failover 触发条件包含两类：provider **抛错**（网络/超时/HTTP）与 provider **返回零结果**——前者向上抛最后一个错误，后者继续问下一个 provider，全部落空才如实返回空数组。

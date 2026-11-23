@@ -29,7 +29,7 @@ import type { AgentHandle } from '../core/agent/index.ts'
 import { schemeForBackground, schemeFromEnv, themeFns, type ColorScheme, type ThemeFns } from './theme.ts'
 import { EmptyState, HeaderLine } from './brand.ts'
 import { BoxedEditor } from './editor.ts'
-import { showHint, statusDetail } from './layout.ts'
+import { showHint, statusDetail, resolveExpandIndex, contextLevel } from './layout.ts'
 import { TurnRenderer } from './mapping.ts'
 import { replaySession } from './replay.ts'
 import { paramSchemaOf } from './tool-view.ts'
@@ -45,6 +45,7 @@ export const name = 'app'
 
 export interface StartTuiOptions {
   agent: AgentHandle
+  presetChain?: string
   sessionName: string
   model?: string
   version?: string
@@ -94,7 +95,8 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
   const scheme: ColorScheme = schemeFromEnv() ?? schemeForBackground(background)
   const fns = themeFns(scheme)
 
-  const sessionName = options.sessionName || 'default'
+  let sessionLabel = options.sessionName || 'default'
+  let agent: AgentHandle = options.agent
   const model = options.model ?? 'deepseek-v4-flash'
   const version = options.version ?? 'dev'
 
@@ -112,7 +114,7 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
   // ② 品牌头：恒占 1 行；cwd 单独一行，随消息滚走
   const addHeader = (): void => {
     transcript.addChild(
-      new HeaderLine({ version, model, sessionName }, fns, () => {
+      new HeaderLine({ version, model, sessionLabel }, fns, () => {
         if (!finished) tui.requestRender()
       }),
     )
@@ -135,7 +137,7 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
   }
 
   // ④ 回放（历史会话）；没有历史才显示空态
-  const existing = ctx.sessions.get(sessionName)
+  const existing = ctx.sessions.get(sessionLabel)
   if (existing && existing.events.length) {
     replaySession(ctx, transcript, existing, fns)
     scrollToEnd()
@@ -143,10 +145,31 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
     showEmpty()
   }
 
+  // preset 一致性：会话记录的 preset 与本次不同时，历史里的工具调用在新工具集下无法解释。
+  // meta 事件写进会话日志（replay 对未知类型天然跳过），不新增 core 契约。
+  if (options.presetChain) {
+    const bound = ctx.sessions.get(sessionLabel)
+    if (bound) {
+      const meta = bound.events.find((event) => event.type === 'preset/meta')
+      if (meta) {
+        const recorded = (meta.data as { chain?: string } | undefined)?.chain
+        if (recorded && recorded !== options.presetChain) {
+          print(
+            fns.yellow('⚠ ') +
+              fns.dim(`本次 --preset（${options.presetChain}）与会话记录（${recorded}）不一致，历史里的工具调用可能无法执行`),
+          )
+        }
+      } else if (bound.events.length) {
+        ctx.sessions.append(bound, 'preset/meta', { chain: options.presetChain })
+      }
+    }
+  }
+
   // ⑤ dock：状态行（1）→ 输入（Editor 自带上下边线，3）→ 提示行（1）
   let busy = false
   let activeController: AbortController | null = null
-  let current: TurnRenderer | null = null
+  /** 本轮启动以来全部轮次渲染器（最新在末尾）；/expand 跨轮回溯与 /clear 复位用。 */
+  const turns: TurnRenderer[] = []
   let turnCount = 0
   let totalTools = 0
   /** 最近一次请求的 prompt token 数（上下文长度），由 core 在 turn-end 透出。 */
@@ -154,6 +177,8 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
   const totals = { prompt: 0, completion: 0, cacheHit: 0, seconds: 0 }
   const fmtTok = (n: number): string =>
     n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n)
+  /** 上下文告警阈值（DSH_CONTEXT_WARN 可覆盖）；达到后状态行的「上下文」变橙加 ⚠。默认 120K，贴近 deepseek 128K 窗口。 */
+  const contextWarn = Number(process.env.DSH_CONTEXT_WARN) || 120_000
 
   // 三档灰承担层级：状态词（dim）→ 主干计数（text）→ 性能指标（faint）。
   const status = new Line((width) => {
@@ -171,7 +196,10 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
         }
       }
       if (totals.cacheHit) tail.push(`缓存 ${Math.round((totals.cacheHit / totals.prompt) * 100)}%`)
-      if (contextTokens) tail.push(`上下文 ${fmtTok(contextTokens)}`)
+      if (contextTokens) {
+        const seg = `上下文 ${fmtTok(contextTokens)}`
+        tail.push(contextLevel(contextTokens, contextWarn) === 'warn' ? fns.orange(seg + ' ⚠') : seg)
+      }
     }
     const left = `${dot} ${fns.dim(busy ? 'running' : 'idle')}  ${fns.text(head.join(' · '))}`
     return tail.length ? left + '  ' + fns.faint(tail.join(' · ')) : left
@@ -210,33 +238,76 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
     tui.requestRender()
   }
 
+  /** 视图复位：/clear 保留上下文长度（会话历史没变），/new 连上下文一起归零。 */
+  const resetConversation = (resetContext: boolean): void => {
+    transcript.clear()
+    empty = null
+    turnCount = 0
+    totalTools = 0
+    totals.prompt = 0
+    totals.completion = 0
+    totals.cacheHit = 0
+    totals.seconds = 0
+    turns.length = 0
+    if (resetContext) contextTokens = undefined
+    addHeader()
+    showEmpty()
+    updateStatus()
+    scrollToEnd()
+  }
+
   // ⑥ 斜杠命令：唯一的功能入口
   const commands = createCommands()
   const commandContext: CommandContext = {
     scheme,
     model,
-    session: () => ({ name: sessionName, events: ctx.sessions.get(sessionName)?.events.length ?? 0 }),
+    session: () => ({ name: sessionLabel, events: ctx.sessions.get(sessionLabel)?.events.length ?? 0 }),
     tools: () => ctx.tools.list().map((tool) => tool.name),
     print,
     exit: () => void finish(busy ? 130 : 0),
-    clear: () => {
-      transcript.clear()
-      empty = null
-      turnCount = 0
-      totalTools = 0
-      totals.prompt = 0
-      totals.completion = 0
-      totals.cacheHit = 0
-      totals.seconds = 0
-      current = null
-      addHeader()
-      showEmpty()
-      updateStatus()
-      scrollToEnd()
+    clear: () => resetConversation(false),
+    busy: () => busy,
+    listSessions: () =>
+      ctx.sessions.list().map((s) => ({
+        name: s.id,
+        events: s.events.length,
+        last: s.events.length
+          ? new Date(s.events.at(-1)!.time).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+          : '—',
+      })),
+    newSession: () => {
+      if (busy) return { name: '' }
+      void ctx.sessions.flush()
+      agent = ctx.agents.create()
+      sessionLabel = agent.session.id
+      resetConversation(true)
+      return { name: sessionLabel }
     },
-    // shortcut: 只能展开最近一轮的条目（current 只留最后一个渲染器）；
-    // 跨轮回溯需把 ToolEntry 提到 index 层统一管理，等有人真的要回看多轮时再升级。
-    expand: (index = 1) => current?.expand(index) ?? false,
+    switchSession: (id: string) => {
+      if (busy) return false
+      const target = ctx.sessions.get(id)
+      if (!target) return false
+      void ctx.sessions.flush()
+      // 该 id 的句柄可能还活着（registry 里），复用而不是 create（会抛 already exists）
+      agent = ctx.agents.get(id) ?? ctx.agents.create({ id })
+      sessionLabel = id
+      resetConversation(false)
+      addHeader()
+      if (target.events.length) {
+        replaySession(ctx, transcript, target, fns)
+        scrollToEnd()
+      } else {
+        showEmpty()
+      }
+      return true
+    },
+    // 跨轮回溯：counts 按轮次从新到旧，定位到第 index 条所在轮再交给该轮展开
+    expand: (index = 1) => {
+      const reversed = [...turns].reverse()
+      const picked = resolveExpandIndex(reversed.map((t) => t.detailCount), index)
+      if (!picked) return false
+      return reversed[picked.round]!.expand(picked.local)
+    },
   }
 
   /** 是斜杠命令就地执行并返回 true（不做模型调用）。 */
@@ -283,12 +354,12 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
       // 参数摘要按工具自己的 JSON Schema 取主字段：插件新增的工具无需改渲染层
       (toolName) => paramSchemaOf(ctx.tools.get(toolName)?.parameters),
     )
-    current = turn
+    turns.push(turn)
     const controller = new AbortController()
     activeController = controller
     void (async () => {
       try {
-        for await (const event of ctx.agents.run(options.agent, input, { signal: controller.signal })) {
+        for await (const event of ctx.agents.run(agent, input, { signal: controller.signal })) {
           if (event.type === 'text-delta') turn.onDelta(event.text)
           else if (event.type === 'tool-call') turn.onToolCall(event.toolCall.id, event.toolCall.name, event.toolCall.arguments)
           else if (event.type === 'tool-result') turn.onToolResult(event.toolCallId, event.name, event.isError, event.content)
@@ -309,7 +380,7 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
         totals.seconds += turn.elapsedMs / 1000
         totalTools += turn.tools
         busy = false
-        // 不置空 current：turn 结束后仍要能用 /expand 回看工具详情（/clear 时才清）
+        // 渲染器保留在 turns 登记表里：turn 结束后仍能用 /expand 回看工具详情（/clear 时才清）
         activeController = null
         updateStatus()
       }

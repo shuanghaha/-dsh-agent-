@@ -25,7 +25,7 @@ cli/bin.ts（入口）── REPL 模式 ──▶ src/app/index.ts（TUI 壳）
 | --- | --- | ---|
 | `index.ts` | TUI 主循环：配色探测、布局根、命令分发、Editor 提交、终端信号、退出 | `startTui(ctx, options)` |
 | `mapping.ts` | **AgentEvent → 组件映射**（一个 turn 的渲染状态机） | `TurnRenderer`、`markdownTheme`、`summarizeJson` |
-| `commands.ts` | **斜杠命令注册表**：解析、查找、`/help` 生成、8 条内置命令 | `createCommands()`、`parseCommand()`、`findCommand()`、`slashCommands()` |
+| `commands.ts` | **斜杠命令注册表**：解析、查找、`/help` 生成、11 条内置命令（含会话管理，副作用经 CommandContext） | `createCommands()`、`parseCommand()`、`findCommand()`、`slashCommands()` |
 | `layout.ts` | **尺寸断点与行级预算**（纯函数）：宽度档位、摘要长度、状态行档位、logo/提示行显示条件 | `widthClass()`、`summaryLimit()`、`statusDetail()`、`showLogo()`、`showHint()` |
 | `editor.ts` | **输入区定制**：`BoxedEditor` 把 `Editor` 的直线边框换成圆角对话框 | `BoxedEditor` |
 | `tool-view.ts` | **工具结果的呈现**：参数摘要（内置措辞 + schema 兜底）、结果量、搜索结果解析与结构化排版 | `summarizeToolArgs()`、`paramSchemaOf()`、`primaryArg()`、`summarizeToolResult()`、`parseSearchDigest()`、`formatSearchDetail()` |
@@ -171,11 +171,53 @@ logo 是 19×5 位图、每像素 2 列（38 列宽），用前景 `█` 渲染�
 | --- | ---|
 | `tests/app.spec.ts` | 位图尺寸/形状、全块渲染字符集、参数摘要截断 |
 | `tests/theme.spec.ts` | 背景→色板判定、`DSH_THEME` 覆盖、两套色板对比度下限（G1） |
-| `tests/commands.spec.ts` | 命令解析/别名/`/help` 对齐、各命令副作用、`/expand` 参数校验、`/` 补全回填 |
-| `tests/layout.spec.ts` | 宽度档位边界（72/100/140）、摘要长度、状态行档位、提示行与 logo 的显示条件 |
+| `tests/commands.spec.ts` | 命令解析/别名/`/help` 对齐、各命令副作用、`/expand` 参数校验、`/` 补全回填；另含 /sessions 标记当前、/new busy 拒绝、/session 切换与不存在提示 |
+| `tests/layout.spec.ts` | 宽度档位边界（72/100/140）、摘要长度、状态行档位、提示行与 logo 的显示条件；另含 `resolveExpandIndex`（跨轮定位）与 `contextLevel`（水位） |
 | `tests/editor.spec.ts` | 圆角边线（`╭ ╮ ╰ ╯`）、边线宽度等于视口、窄视口退化不超宽 |
 | `tests/theme.spec.ts` | 另含：`NO_COLOR` 下所有颜色函数恒等、锚点保留、未设时确实出 ANSI |
 | `tests/agent.spec.ts` | 另含：`turn-end.contextTokens` 取最后一步 `promptTokens`，而 `usage` 仍是累加 |
 | `tests/tool-view.spec.ts` | 搜索解析（含非搜索输出返回 undefined）、参数压扁、结果量、详情排版；另含 schema 兜底路径（虚构工具 `weather_query`） |
 | pty 冒烟 | `script -qec "timeout 4 node bin.ts --session smoke"`——4 秒不崩（exit 124） |
 | 交互验证 | 真机 TTY 手测（流式/折叠/取消/回放/命令） |
+
+## 模块关系图
+
+```mermaid
+flowchart LR
+    subgraph cli["cli 域"]
+        bin["bin.ts<br/>参数解析 · 组合装配 · preset 链"]
+    end
+    subgraph app["app 域（TUI 交互壳层）"]
+        index["index.ts<br/>startTui 主循环：<br/>配色探测 → 布局根 → 事件泵"]
+        commands["commands.ts<br/>斜杠命令注册表<br/>（纯描述，副作用经 CommandContext）"]
+        mapping["mapping.ts<br/>AgentEvent → 组件<br/>TurnRenderer（含 detailCount）"]
+        toolview["tool-view.ts<br/>工具行摘要 / 搜索结构化"]
+        replay["replay.ts<br/>session 事件 → 静态组件"]
+        brand["brand.ts<br/>Header / 空态 / logo"]
+        editor["editor.ts<br/>BoxedEditor"]
+        theme["theme.ts<br/>色板 / NO_COLOR"]
+        layout["layout.ts<br/>断点 / 水位 / expand 定位（纯函数）"]
+    end
+    subgraph core["core 域（只经 index.ts 引用）"]
+        sessions["session<br/>事件日志 + list()"]
+        agents["agent<br/>create / get / run"]
+        tools["tools<br/>注册表 + schema"]
+    end
+
+    bin -->|"startTui(ctx, options)<br/>传入 agent / presetChain"| index
+    index -->|"createCommands() 注册<br/>CommandContext 注入副作用"| commands
+    commands -->|"/new · /sessions · /session"| index
+    index -->|"AgentEvent"| mapping
+    mapping --> toolview
+    index -->|"--session 启动 / /session 切换"| replay
+    index --> layout
+    index --> brand
+    index --> editor
+    theme -.->|"fns 注入全部组件"| mapping
+    theme -.-> brand
+    index -->|"sessions.list / get / append<br/>agents.create / get / run"| core
+    mapping -.->|"永不 import"| core
+```
+
+要点：`commands.ts` 是纯命令描述，副作用全部经 `CommandContext` 由 `index.ts` 注入——单测只需要一个 stub。
+`mapping.ts` 与 `replay.ts` 都只订阅事件，不 import core 内部文件（模块契约第 1 条）。

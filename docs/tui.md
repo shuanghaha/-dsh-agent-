@@ -1,6 +1,6 @@
 # dsh-mini TUI 设计规范
 
-> 版本：**4.8**　日期：2026-11-19　状态：**P1–P10 全部已实现**
+> 版本：**4.9**　日期：2026-11-23　状态：**P1–P11 全部已实现**
 > 本轮依据：**v3.1 实现的真机截图复盘**（用户实拍，Ubuntu + 亮底终端）+ 业界 TUI 实践
 > 实现载体：pi-tui（`@earendil-works/pi-tui@1.5.2`）
 > 相对 v3.1 的性质：**改版**，不是微调。v3.1 解决的是"有没有"（结构、流式、折叠），v4 解决的是"在这个终端里成不成立"（可读性、密度、尺寸适配）。
@@ -515,8 +515,9 @@
 | **P9** ✅ 已实现（追加批次） | 工具结果按语义呈现：参数压扁 + 结果行条数/耗时 + 搜索结果结构化展开 | tmux 实测：`▌ web_search "湛江明天天气" · 8 条 · 394 ms`，展开 9 行看完 8 条 | 新增 `tool-view.ts`、`mapping.ts`、`index.ts` |
 
 | **P10** ✅ 已实现（追加批次） | 参数摘要 schema 驱动 + 使用文档 `docs/usage.md` | 新增工具（虚构 `weather_query`）不改渲染层即得 `湛江` 摘要；测试锁定 | `tool-view.ts`、`mapping.ts`、`index.ts`、`docs/usage.md` |
+| **P11** ✅ 已实现（追加批次） | /new · /sessions · /session 运行中切换 · 跨轮 /expand · 上下文水位 · preset 校验 | tmux 端到端全过：跨轮 /expand 2 显示上一轮查询；/sessions ▶ 正确；/session 回放；水位 ⚠；preset 告警 | `commands.ts`、`index.ts`、`layout.ts`、`mapping.ts` |
 
-已完成：**P1–P10** —— 设计稿的全部批次落地。
+已完成：**P1–P11** —— 设计稿的全部批次落地。
 
 ### 11.2 pi-tui 落地要点（已核对该版本 API）
 
@@ -598,6 +599,10 @@
 | D38 | 上下文长度 | core 的 `turn-end` 新增 `contextTokens`（最近一步的 `promptTokens`） | `usage.promptTokens` 是各步累加，不是上下文大小；该数据只在 core 里有，故做纯增量契约扩展（不动既有字段语义） |
 | D39 | 工具结果呈现 | 参数按工具语义压扁；结果行给「条数与耗时」；搜索展开为「查询 + 每条一行的标题/域名」，并**插在工具行正下方** | 参考 agent-harness：它的 `web-search - 308 ms` + `检索引擎/查询` 元信息比裸 JSON 好读得多。差异：它默认铺开所有结果，我们默认折叠（底部常驻 5 行 dock，铺开会挤掉对话） |
 | D40 | 参数摘要的静态/动态 | 内置工具保留调好的措辞，**其余一律按 `ToolDefinition.parameters` 挑主字段**（required → 字符串字段 → 任意值 → 原始 JSON） | agent-harness 的 `name + JSON` 是"动态但粗糙"；按名字取词是"精确但静态"。分层后两者兼得：新插件工具零改动就有可读摘要 |
+| D41 | /expand 跨轮回溯 | 轮次渲染器登记表 `turns[]`（最新在末尾）+ `resolveExpandIndex(counts, index)` 纯函数跨轮定位；详情仍插在所属工具行正下方 | 此前只有最近一轮可回看，长会话核对旧来源必须翻 session 文件 |
+| D42 | 上下文水位 | `contextTokens ≥ DSH_CONTEXT_WARN`（默认 120K）时状态行「上下文」变橙加 ⚠ | 撞模型窗口前必须给预警；阈值走 env 而非 config 插件，避免为常量拉一整条配置链（ponytail） |
+| D43 | 会话管理命令 | `/new`（新句柄 + 上下文归零）、`/sessions`（list() 全列出，▶ 标当前）、`/session <名>`（`agents.get ?? create` 复用句柄并回放）；preset 链写入 `preset/meta` 会话事件，不一致启动告警 | 会话切换必须复用 registry 里的活句柄——对已存在 id 调 `agents.create` 会抛 already exists |
+| P11 | /new · /sessions · /session · 跨轮 /expand · 水位 · preset 校验 | tmux 端到端全过 | `commands.ts`、`index.ts`、`layout.ts`、`mapping.ts` |
 
 ### 12.2 对 v3.x 决策的影响
 

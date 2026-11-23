@@ -62,3 +62,21 @@ export function showLogo(rows: number, columns: number): boolean {
 
 /** 工具详情展开的最大行数，超出以 `… (+N 行)` 收尾。 */
 export const DETAIL_MAX_LINES = 12
+
+/** /expand 跨轮定位：counts 是各轮「可展开条目数」（最新一轮在前），返回第 index 条落在哪一轮的哪一条。 */
+export function resolveExpandIndex(
+  counts: readonly number[],
+  index: number,
+): { round: number; local: number } | null {
+  let remaining = index
+  for (let round = 0; round < counts.length; round++) {
+    if (remaining <= counts[round]!) return { round, local: remaining }
+    remaining -= counts[round]!
+  }
+  return null
+}
+
+/** 上下文水位：达到告警阈值返回 warn（状态行据此给「上下文」变色加 ⚠）。 */
+export function contextLevel(tokens: number, warnTokens: number): "ok" | "warn" {
+  return tokens >= warnTokens ? "warn" : "ok"
+}

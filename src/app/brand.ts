@@ -115,7 +115,7 @@ export function logoLines(paintAt: (row: number) => (s: string) => string): stri
 export interface HeaderOptions {
   version: string
   model: string
-  sessionName: string
+  sessionLabel: string
 }
 
 /**
@@ -129,7 +129,7 @@ export function headerText(
   phase = Number.POSITIVE_INFINITY,
 ): string {
   const left = `${brandLabel(fns, phase)} ${fns.dim(`v${options.version}`)}`
-  const right = fns.dim(`${options.model} · ${options.sessionName}`)
+  const right = fns.dim(`${options.model} · ${options.sessionLabel}`)
   const full = width - visibleWidth(left) - visibleWidth(right)
   if (full >= 2) return left + ' '.repeat(full) + right
   const compact = width - visibleWidth(left) - visibleWidth(fns.dim(options.model))

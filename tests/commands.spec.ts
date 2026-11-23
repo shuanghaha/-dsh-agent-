@@ -10,13 +10,27 @@ import {
   type CommandContext,
 } from '../src/app/commands.ts'
 
-function stub() {
+function stub(overrides: Partial<CommandContext> = {}) {
   const printed: string[] = []
   const calls: string[] = []
+  let busyFlag = false
   const ctx: CommandContext = {
     scheme: 'dark',
     model: 'deepseek-chat',
+    busy: () => busyFlag,
     session: () => ({ name: 'work', events: 7 }),
+    listSessions: () => [
+      { name: 'work', events: 7, last: '11-20 09:00' },
+      { name: 'demo', events: 3, last: '11-21 10:00' },
+    ],
+    newSession: () => {
+      calls.push('new')
+      return { name: 'fresh-1' }
+    },
+    switchSession: (id: string) => {
+      calls.push(`switch:${id}`)
+      return id === 'work'
+    },
     tools: () => ['read', 'write'],
     print: (text) => printed.push(text),
     exit: () => calls.push('exit'),
@@ -25,8 +39,9 @@ function stub() {
       calls.push(`expand:${index}`)
       return true
     },
+    ...overrides,
   }
-  return { ctx, printed, calls }
+  return { ctx, printed, calls, setBusy: (v: boolean) => { busyFlag = v } }
 }
 
 function dispatch(input: string) {
@@ -128,4 +143,40 @@ test('Editor 的 `/` 补全只列命令，选中后回填 `/name ` 并留光标'
   assert.ok(exit)
   const applied = provider.applyCompletion(['/ex'], 0, 3, exit, suggestions.prefix)
   assert.equal(applied.lines[0], '/exit ')
+})
+
+test('sessions 列出全部会话并标记当前', () => {
+  const h = dispatch('/sessions')
+  const out = h.printed.join('\n')
+  assert.match(out, /▶ work/)
+  assert.match(out, /demo  ·  3 条事件/)
+})
+
+test('new：空闲时开新会话并提示新名字', () => {
+  const h = dispatch('/new')
+  assert.ok(h.calls.includes('new'))
+  assert.match(h.printed.join('\n'), /fresh-1/)
+})
+
+test('new：busy 时拒绝且不执行', () => {
+  const h = stub({ busy: () => true })
+  const parsed = parseCommand('/new')
+  assert.ok(parsed)
+  const command = findCommand(createCommands(), parsed.name)
+  assert.ok(command)
+  command.run(h.ctx, parsed.args)
+  assert.match(h.printed.join('\n'), /中断/)
+  assert.ok(!h.calls.includes('new'))
+})
+
+test('session 带会话名则切换；不存在时提示', () => {
+  const ok = dispatch('/session work')
+  assert.ok(ok.calls.includes('switch:work'))
+  const missing = dispatch('/session nope')
+  assert.match(missing.printed.join('\n'), /不存在/)
+})
+
+test('session 无参数显示当前会话', () => {
+  const h = dispatch('/session')
+  assert.match(h.printed.join('\n'), /work · 7 条事件/)
 })

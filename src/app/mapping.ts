@@ -199,6 +199,11 @@ export class TurnRenderer {
       : next
   }
 
+  /** 可展开（结果已返回）的条目数——/expand 跨轮定位用，顺序与 expand() 的「最近在前」一致。 */
+  get detailCount(): number {
+    return this.toolEntries.filter((entry) => entry.detail).length
+  }
+
   get elapsedMs(): number {
     return Date.now() - this.startedAt
   }

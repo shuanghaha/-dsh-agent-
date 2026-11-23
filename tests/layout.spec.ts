@@ -1,13 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {
-  DETAIL_MAX_LINES,
-  showHint,
-  showLogo,
-  statusDetail,
-  summaryLimit,
-  widthClass,
-} from '../src/app/layout.ts'
+import { DETAIL_MAX_LINES, showHint, showLogo, statusDetail, summaryLimit, widthClass, resolveExpandIndex, contextLevel } from '../src/app/layout.ts'
 
 test('宽度档位边界：72 / 100 / 140 各是一档的起点', () => {
   assert.equal(widthClass(71), 'compact')
@@ -49,4 +42,19 @@ test('空态 logo 需要同时够高（≥28）够宽（≥44，logo 38 列 + �
 
 test('详情展开上限是正数（`… (+N 行)` 的截断依据）', () => {
   assert.ok(Number.isInteger(DETAIL_MAX_LINES) && DETAIL_MAX_LINES > 0)
+})
+
+test('resolveExpandIndex 跨轮定位：最新一轮在前，累计计数', () => {
+  assert.deepEqual(resolveExpandIndex([2, 3], 1), { round: 0, local: 1 })
+  assert.deepEqual(resolveExpandIndex([2, 3], 2), { round: 0, local: 2 })
+  assert.deepEqual(resolveExpandIndex([2, 3], 3), { round: 1, local: 1 })
+  assert.deepEqual(resolveExpandIndex([2, 3], 5), { round: 1, local: 3 })
+  assert.equal(resolveExpandIndex([2, 3], 6), null, '超出总数返回 null')
+  assert.equal(resolveExpandIndex([], 1), null)
+})
+
+test('contextLevel 达到阈值即为 warn', () => {
+  assert.equal(contextLevel(1000, 120_000), 'ok')
+  assert.equal(contextLevel(119_999, 120_000), 'ok')
+  assert.equal(contextLevel(120_000, 120_000), 'warn')
 })

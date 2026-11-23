@@ -16,8 +16,16 @@ export interface CommandContext {
   scheme: string
   /** 当前模型名。 */
   model: string
+  /** 是否有 turn 正在执行（/new、/session 切换在 busy 时必须拒绝）。 */
+  busy(): boolean
   /** 当前会话名与事件条数。 */
   session(): { name: string; events: number }
+  /** 全部会话：名字、事件数、最后活跃时间。 */
+  listSessions(): Array<{ name: string; events: number; last: string }>
+  /** 开新会话（新句柄 + 清屏复位 + 上下文归零）；busy 时返回空名表示未执行。 */
+  newSession(): { name: string }
+  /** 切换到已存在的会话并回放历史；不存在时返回 false。 */
+  switchSession(id: string): boolean
   /** 已注册的工具名。 */
   tools(): string[]
   /** 往 transcript 打一行。 */
@@ -132,10 +140,44 @@ export function createCommands(): Command[] {
     },
     {
       name: 'session',
-      description: '显示当前会话名与事件条数',
+      argumentHint: '[会话名]',
+      description: '无参数显示当前会话；带会话名则切换并回放历史',
+      run(ctx, args) {
+        const id = args[0]
+        if (!id) {
+          const { name, events } = ctx.session()
+          ctx.print(`会话 ${name} · ${events} 条事件`)
+          return
+        }
+        if (!ctx.switchSession(id)) ctx.print(`会话 ${id} 不存在（/sessions 查看全部）`)
+      },
+    },
+    {
+      name: 'sessions',
+      description: '列出全部会话（▶ = 当前）',
       run(ctx) {
-        const { name, events } = ctx.session()
-        ctx.print(`会话 ${name} · ${events} 条事件`)
+        const current = ctx.session().name
+        const list = ctx.listSessions()
+        if (!list.length) {
+          ctx.print('还没有任何会话')
+          return
+        }
+        for (const s of list) {
+          const mark = s.name === current ? '▶ ' : '  '
+          ctx.print(`${mark}${s.name}  ·  ${s.events} 条事件  ·  ${s.last}`)
+        }
+      },
+    },
+    {
+      name: 'new',
+      description: '结束当前对话，开一个全新会话（上下文归零）',
+      run(ctx) {
+        if (ctx.busy()) {
+          ctx.print('⚠ 当前有任务在跑，先 Ctrl+C 中断再 /new')
+          return
+        }
+        const { name } = ctx.newSession()
+        ctx.print(`已开新会话 ${name}（上下文归零；旧会话用 /sessions 查看，/session <名字> 切回）`)
       },
     },
     {

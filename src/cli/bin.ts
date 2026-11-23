@@ -461,6 +461,7 @@ async function main(): Promise<number> {
     sessionName: args.session ?? "default",
     cwd: process.cwd(),
     version: packageJson.version ?? "dev",
+    presetChain: preset.chain.join(" → "),
   })
   await ctx.sessions.flush()
   return code

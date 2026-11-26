@@ -2,15 +2,17 @@
 
 一个按照 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的架构风格、基于 [Cordis](https://github.com/cordiverse/cordis) 搭建的最小 agent harness。
 
-> **当前状态：Phase 1–6 已实现。**
-> CLI 通过 `@cordisjs/plugin-loader` 装载组合：`cordis.patch.yml` 的 `insert`
-> 行被逐条插入空入口树。`session` 默认仍是内存实现；`session-jsonl` 提供
-> 可选的 JSONL 持久化。`--session <id>` 自动挂载它并恢复同名会话。
+> **当前状态：Phase 1–9 已实现**——核心服务 / Agent 循环 / 文件与 Web 工具 / 启动器 /
+> 持久化之外，crawl 依赖树采集域、TUI 交互壳层（app 域）、子代理工具（tool-task）、
+> DeepSeek 搜索 provider、组合预设系统（extends/disable 分层）、doctor 诊断与
+> `--json` 事件流均已落地。CLI 通过 `@cordisjs/plugin-loader` 装载组合：
+> `cordis.patch.yml` 的 `insert` 行被逐条插入空入口树。`session` 默认仍是内存实现；
+> `session-jsonl` 提供可选的 JSONL 持久化，`--session <id>` 自动挂载并恢复同名会话。
 
 ## 核心约定
 
 1. **Everything is a plugin.** 模型适配器、工具注册表、会话日志、agent 循环都是 Cordis 插件，可以单独替换。
-2. **Capability seam 由三个角色组成：Definition / Provider / Consumer.** 例如 `web.ts` 定义能力，`web-tavily.ts` 注册 provider，`tool-web.ts` 是模型侧 consumer。
+2. **Capability seam 由三个角色组成：Definition / Provider / Consumer.** 例如 `web/web` 定义能力，`web-deepseek` / `web-tavily` 注册 provider，`tool-web` 是模型侧 consumer。
 3. **Registrations are effects.** 所有注册都通过 `ctx.effect()` / `ctx.on()` 安装并返回 disposer，插件卸载时自动回滚。
 4. **Model-visible ⟺ logged.** 任何进入模型请求的内容都必须能从 session 事件日志重建。
 5. **组合只负责接线.** 默认组合只是根目录的 `cordis.patch.yml` 这一个数据文件。
@@ -47,6 +49,8 @@ src/                        # 一个目录 = 一个 Cordis 插件模块
       types.ts                                — 叶子契约：AgentHandle / AgentDriver / AgentEvent
     agent-loop/                               — 默认 turn/step 驱动
       index.ts
+    tool-task/                                — 子代理工具 task（depth 守卫禁递归）
+      index.ts
   llm/                      # 模型适配器 seam 与 provider
     llm/                    ctx.llm           — 模型适配器 seam
       index.ts                                — 适配器注册表
@@ -61,18 +65,61 @@ src/                        # 一个目录 = 一个 Cordis 插件模块
       index.ts
     tool-fs/                                  — read / write / edit
       index.ts
-  web/                      # 搜索/抓取 seam、provider 与工具
-    web/                    ctx.web           — 搜索/抓取 seam
       index.ts                                — provider 选择与错误策略
       types.ts                                — 叶子契约：WebProvider / SearchResult / FetchResult
-    web-tavily/                               — Tavily 搜索 provider
+  crawl/                    # 依赖树采集 seam、适配器与工具
+    crawl/                  ctx.crawl         — 队列/去重/深度上限/同域限速/落盘缓存/多源合并
+      index.ts
+      types.ts                                — 叶子契约：CrawlAdapter / CrawlNode / CrawlResult
+      cache.ts                                — 落盘缓存（可复现输出）
+      merge.ts                                — 多源字段合并与冲突标记
+    crawl-deps-pypi/                          — PyPI 适配器
+      index.ts
+    crawl-deps-npm/                           — npm registry 适配器
+      index.ts
+    crawl-deps-github/                        — GitHub API 适配器
+      index.ts
+    crawl-extract-model/                      — 适配器缺失时的模型兜底提取（extractedBy: model）
+      index.ts
+    tool-crawl/                               — crawl_seed 工具（摘要进上下文、明细落盘 JSONL）
+      index.ts
+  app/                      # TUI 交互壳层（pi-tui 是唯一外部依赖）
+    index.ts                startTui          — 主循环：配色探测、布局根、轮次登记、命令分发
+    commands.ts                               — 斜杠命令注册表（11 条，副作用经 CommandContext）
+    mapping.ts                                — AgentEvent → 组件（Loader / Markdown / 工具折叠条）
+    tool-view.ts                              — 工具行摘要与搜索结果结构化
+    replay.ts                                 — session 事件 → 静态组件回放
+    theme.ts                                  — 双主题色板 + NO_COLOR + OSC 11 探测
+    brand.ts                                  — Header / 空态 / 像素 logo
+    editor.ts                                 — 输入框（圆角、无边框线）
+    layout.ts                                 — 断点 / 行预算 / expand 定位 / 水位（纯函数）
+    ARCHITECTURE.md                           — 架构说明 + 模块关系图
+  util/                     # 无状态纯函数（AGENTS §9 豁免，非插件模块）
+    http.ts                                   — httpJson / pool
+  web/                      # 搜索/抓取 seam、provider 与工具
+    web/                    ctx.web           — 搜索/抓取 seam
+      index.ts                                — provider 选择（首个成功者）与错误策略
+      types.ts                                — 叶子契约：WebProvider / SearchResult / FetchResult
+    web-deepseek/                             — DeepSeek 服务端搜索 provider（首选）
+      index.ts
+    web-tavily/                               — Tavily 搜索 provider（兜底）
       index.ts
     web-fetch-http/                           — HTTP(S) 抓取 provider
       index.ts
     tool-web/                                 — web_search / web_fetch
       index.ts
-  cli/
-    bin.ts                                    — CLI 入口
+  cli/                      # CLI 入口与诊断
+    bin.ts                                    — CLI 入口（--preset/--dump-config/--json/--session/doctor）
+    doctor.ts                                   — 环境诊断（Node 版本 / key / 数据源连通性 / 插件域装载）
+
+tests/                      — *.spec.ts，使用 node:test
+docs/                       — 设计文档（[使用文档](docs/usage.md) · [TUI 规范](docs/tui.md) · [依赖图](docs/dsh-mini-dependency-map.md)）
+.local/                     — 本机工具（gitignored）
+lib/                        — tsc 构建产物（gitignored）
+bin/dsh.js                  — 全局命令入口（pnpm link --global 后用 dsh 调用）
+cordis.patch.yml            — 21 个插件入口的默认组合
+presets/                    — 组合预设（minimal.yml、no-crawl.yml；支持 extends/disable 分层，standard 复用默认组合）
+AGENTS.md                   — 协作/实现约束（CLAUDE.md 是它的 symlink）
 
 tests/                      — *.spec.ts，使用 node:test
 docs/                       — 设计文档（[使用文档](docs/usage.md) · [TUI 规范](docs/tui.md)）
@@ -105,8 +152,11 @@ user input
        ├─ 没有 tool call -> turn 结束
        └─ 有 tool call
             -> ctx.tools.execute()
-                 -> tool-fs  -> ctx.fs  -> fs-local
-                 -> tool-web -> ctx.web -> web-tavily / web-fetch-http
+                 -> tool-fs    -> ctx.fs   -> fs-local
+                 -> tool-web   -> ctx.web  -> web-deepseek（首选）
+                                              └─ 零结果/失败 -> web-tavily -> web-fetch-http（抓取）
+                 -> tool-crawl -> ctx.crawl -> pypi / npm / github 适配器（模型兜底提取）
+                 -> tool-task  -> ctx.agents.run(子代理)      # depth 守卫禁递归
             -> 工具结果写回 session
             -> 下一次 model step
 ```
@@ -131,11 +181,15 @@ Node 下限 22.14.0，包管理器只支持 pnpm：
 
 ```sh
 pnpm install
-pnpm build      # tsc：src/ -> lib/（使用 lib/cli/bin.js 时需要）
-pnpm typecheck  # 检查 src/ 与 tests/
-pnpm dsh-mini "summarize README.md"   # 需要 DEEPSEEK_API_KEY
-pnpm dsh-mini --session work "hello"  # 持久化到 .local/sessions，可用同一 id 续聊
-pnpm dsh-mini                         # TTY 下进入 REPL；管道输入时读 stdin
+pnpm build      # tsc：src/ -> lib/
+pnpm typecheck  # 检查 src/ 与 tests/（CI 同款三步：build → typecheck → test）
+pnpm dsh-mini                         # TTY 下进入 TUI 对话（默认入口）
+pnpm dsh-mini -p "summarize README.md"  # one-shot，需要 DEEPSEEK_API_KEY
+pnpm dsh-mini --json -p "..."         # NDJSON 事件流（脚本消费）
+pnpm dsh-mini doctor                  # 环境诊断（Node 版本 / key / 数据源 / 插件域装载）
+pnpm dsh-mini --session work          # 持久化到 .local/sessions，可用同一 id 续聊
+pnpm dsh-mini --preset minimal        # 换组合；--dump-config 打印装配结果
+pnpm link --global && dsh "..."       # 全局安装后走 bin/dsh.js，命令名是 dsh
 node --import tsx --test tests/cli.spec.ts
 ```
 
@@ -226,6 +280,27 @@ API key 只从环境变量读取，不写入 `cordis.patch.yml`，也不进入 s
         dir: .local/sessions
 ```
 
+### Phase 7 — 依赖树采集（crawl 域）
+
+- [x] `crawl`：队列/去重/深度上限/同域限速/落盘缓存/多源合并（conflicts 显式标记）
+- [x] 适配器：`crawl-deps-pypi` / `crawl-deps-npm` / `crawl-deps-github`，双源核验（verifiedBy）
+- [x] `crawl-extract-model`：适配器缺失时的模型兜底提取（结果标记 `extractedBy: model`）
+- [x] `tool-crawl`：`crawl_seed` 工具——摘要进上下文、明细落盘 JSONL
+
+### Phase 8 — 子代理与 TUI 壳层（app 域）
+
+- [x] `tool-task`：单层子代理（depth 守卫禁递归）
+- [x] `app`：pi-tui TUI——斜杠命令、工具行按 schema 呈现、双主题 + NO_COLOR、
+      指标行（token/缓存/上下文水位）、会话管理（/new · /sessions · /session）
+- [x] `cli/doctor`：环境诊断
+
+### Phase 9 — 组合预设与工程化
+
+- [x] `--preset`（extends/disable 分层）与 `--dump-config`
+- [x] `--json` NDJSON 事件流（脚本消费）
+- [x] GitHub Actions CI（build → typecheck → test）
+- [x] `docs/usage.md` 使用文档与依赖图（`docs/dsh-mini-dependency-map.md`）
+
 ## 安全边界（实现时必须遵守）
 
 - `web_fetch` 默认拒绝 loopback 和私网地址；只有显式 `allowPrivateHosts: true` 才放行。
@@ -240,5 +315,8 @@ API key 只从环境变量读取，不写入 `cordis.patch.yml`，也不进入 s
 
 ## 与上游的关系
 
-本仓库刻意只保留最小闭环：单 CLI、单 search provider、默认内存 session、全局工具注册。
-MCP、subagent、jobs、approval、sandbox、Web UI 等不在范围内。
+本仓库已从“最小闭环”长出：两个搜索 provider（web-deepseek 首选 + web-tavily 兜底，
+零结果/失败自动 failover）、TUI 交互壳层、单层子代理（tool-task）、依赖树采集域
+（crawl：PyPI/npm/GitHub 三源核验 + 落盘缓存）、组合预设系统（--preset，支持
+extends/disable 分层）、doctor 诊断与 `--json` 事件流。仍然不在范围内：MCP、jobs、
+approval、sandbox、Web UI、上下文压缩、OSV 适配器（留 M3）。

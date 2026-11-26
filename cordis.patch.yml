@@ -81,6 +81,14 @@
         maxResults: 8
         timeoutMs: 30000
 
+    - id: web-serper
+      name: 'dsh-mini/web-serper'
+      config:
+        apiKeyEnv: SERPER_API_KEY
+        endpoint: https://google.serper.dev/search
+        maxResults: 8
+        timeoutMs: 30000
+
     - id: web-fetch-http
       name: 'dsh-mini/web-fetch-http'
       config:

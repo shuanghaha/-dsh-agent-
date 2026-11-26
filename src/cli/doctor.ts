@@ -88,6 +88,13 @@ export async function runDoctor(ctx: unknown): Promise<number> {
     detail: tavily ? '已配置（failover 备用通道）' : '未配置（搜索仅剩 DeepSeek 主通道）',
     ...(tavily ? {} : { fix: '可选：app.tavily.com 注册（GitHub 登录，免费 1000 次/月），写进 .env' }),
   })
+  const serper = Boolean(process.env.SERPER_API_KEY)
+  results.push({
+    name: 'SERPER_API_KEY',
+    status: serper ? 'ok' : 'warn',
+    detail: serper ? '已配置（failover 备用通道）' : '未配置（Google 搜索通道不可用）',
+    ...(serper ? {} : { fix: '可选：serper.dev 注册（免费 2500 次），写进 .env' }),
+  })
 
   // 3) 四数据源 + 模型 API 连通性
   const targets: Array<[string, string]> = [

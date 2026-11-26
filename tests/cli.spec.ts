@@ -158,7 +158,7 @@ test('--dump-config 打印解析后的组合，不启动运行时', async () => 
     timeout: 20_000,
   })
   assert.match(stdout, /组合来源 {2}standard（默认组合）/)
-  assert.match(stdout, /插件 {6}21/)
+  assert.match(stdout, /插件 {6}22/)
   assert.match(stdout, /dsh-mini\/tool-web/)
   assert.match(stdout, /dsh-mini\/tool-crawl/)
 })
@@ -254,7 +254,7 @@ test('--preset 支持 extends + disable：继承默认组合并摘掉爬虫插�
     { cwd: root, timeout: 20_000 },
   )
   assert.match(stdout, /standard（默认组合） → presets\/no-crawl\.yml/, '链式来源要显示出来')
-  assert.match(stdout, /插件 {6}16/, '21 条基座减去 5 个爬虫插件')
+  assert.match(stdout, /插件 {6}17/, '22 条基座减去 5 个爬虫插件')
   assert.doesNotMatch(stdout, /dsh-mini\/tool-crawl/)
   assert.doesNotMatch(stdout, /dsh-mini\/crawl-deps-/)
   assert.match(stdout, /dsh-mini\/tool-web/, '其余插件保持不变')

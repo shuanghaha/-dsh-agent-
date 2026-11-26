@@ -1,7 +1,7 @@
 # dsh-mini 模块依赖图（文件级 · 详细版）
 
-> 最后更新：2026-11-26　对应提交：`a4d65d4`
-> 覆盖 **44 个源文件 / 22 个插件模块 / 23 条模块 exports / 1 个 CLI 入口（bin/dsh.js）**。
+> 最后更新：2026-11-26　对应提交：`a4d65d4` + Serper 批次
+> 覆盖 **45 个源文件 / 24 个插件模块 / 24 条模块 exports / 1 个 CLI 入口（bin/dsh.js）**。
 > 本文回答四个问题：**谁能依赖谁（分层）→ 每个文件依赖了谁的哪些符号（文件级）→ 运行时靠什么通信（服务）→ 一次 turn 谁调谁（数据流）**。
 > 全部表格由脚本从源码机械提取生成（`/tmp/facts.py` 读取 import 语句），不是手抄——改完代码重跑即可再生成。
 
@@ -38,6 +38,7 @@ flowchart TB
     fs_fs_local_index["fs/fs-local/index.ts"]
     web_web_tavily_index["web/web-tavily/index.ts"]
     web_web_deepseek_index["web/web-deepseek/index.ts"]
+    web_web_serper_index["web/web-serper/index.ts"]
     web_web_fetch_http_index["web/web-fetch-http/index.ts"]
     core_session_jsonl["core/session/jsonl.ts"]
     crawl_crawl_deps_pypi_index["crawl/crawl-deps-pypi/index.ts"]
@@ -74,13 +75,13 @@ flowchart TB
   L2 --> X
 ```
 
-**为什么这层划分成立**：L2 的 provider 只 import 本域 L1 的 seam（`llm-deepseek` → `llm`）加 `util/http.ts` 的无状态工具；L3 的工具只 import `tools` 的 `ToolDefinition`；L4 的驱动 import `agent`/`session` 的类型。**没有任何一条边向上**。`util/http.ts` 是 AGENTS §9 的豁免目录：无状态纯函数（`httpJson` / `pool`），不 import 任何领域文件，被 `web-deepseek` 与三个 crawl 适配器引用。
+**为什么这层划分成立**：L2 的 provider 只 import 本域 L1 的 seam（`llm-deepseek` → `llm`）加 `util/http.ts` 的无状态工具；L3 的工具只 import `tools` 的 `ToolDefinition`；L4 的驱动 import `agent`/`session` 的类型。**没有任何一条边向上**。`util/http.ts` 是 AGENTS §9 的豁免目录：无状态纯函数（`httpJson` / `pool`），不 import 任何领域文件，被 `web-deepseek`、`web-serper` 与三个 crawl 适配器引用。
 
 ---
 
 ## 2. 文件级依赖图（每个文件引了谁的哪些符号）
 
-节点是文件，边上的标签是**实际 import 的符号**（只展示前 4 个符号，完整清单见 2.1）。
+节点是文件，边上的标签是**实际 import 的符号**（只展示前 4 个，完整清单见 2.1）。
 
 ```mermaid
 flowchart LR
@@ -158,10 +159,11 @@ flowchart LR
   web_web_deepseek_index -->|{httpJson}| util_http
   web_web_deepseek_index -.->|{FetchRequest,FetchResult,SearchRequest,SearchResult}| web_web_index
   web_web_fetch_http_index -->|{WebError,FetchRequest,FetchResult,WebProvider}| web_web_index
+  web_web_serper_index -->|{WebError,SearchRequest,SearchResult,WebProvider}| web_web_index
   web_web_tavily_index -->|{WebError,SearchRequest,SearchResult,WebProvider}| web_web_index
 ```
 
-### 2.1 全部 import 明细（44 个文件，按域）
+### 2.1 全部 import 明细（45 个文件，按域）
 
 **core 域**
 
@@ -237,10 +239,10 @@ flowchart LR
 | `app/theme.ts` | app/brand.ts, app/index.ts, app/mapping.ts, app/replay.ts | **4** | app |
 | `core/tools/index.ts` | core/tool-task/index.ts, crawl/tool-crawl/index.ts, fs/tool-fs/index.ts, web/tool-web/index.ts | **4** | core/crawl/fs/web |
 | `util/http.ts` | crawl/crawl-deps-github/index.ts, crawl/crawl-deps-npm/index.ts, crawl/crawl-deps-pypi/index.ts, web/web-deepseek/index.ts | **4** | crawl/web |
+| `web/web/index.ts` | web/web-deepseek/index.ts, web/web-fetch-http/index.ts, web/web-serper/index.ts, web/web-tavily/index.ts | **4** | web |
 | `app/layout.ts` | app/brand.ts, app/index.ts, app/mapping.ts | **3** | app |
 | `core/agent/index.ts` | app/index.ts, cli/bin.ts, core/agent-loop/index.ts | **3** | app/cli/core |
 | `core/session/index.ts` | app/replay.ts, core/agent-loop/index.ts, core/session/jsonl.ts | **3** | app/core |
-| `web/web/index.ts` | web/web-deepseek/index.ts, web/web-fetch-http/index.ts, web/web-tavily/index.ts | **3** | web |
 | `app/tool-view.ts` | app/index.ts, app/mapping.ts | **2** | app |
 | `core/session/types.ts` | core/agent/types.ts, core/session/index.ts | **2** | core |
 | `llm/llm/index.ts` | core/agent-loop/index.ts, llm/llm-deepseek/index.ts | **2** | core/llm |
@@ -257,9 +259,9 @@ flowchart LR
 | `fs/fs/types.ts` | fs/fs/index.ts | **1** | fs |
 | `fs/fs/index.ts` | fs/fs-local/index.ts | **1** | fs |
 | `web/web/types.ts` | web/web/index.ts | **1** | web |
-| `app/index.ts`、`cli/bin.ts`、`core/agent-loop/index.ts`、`core/session/jsonl.ts`、`core/tool-task/index.ts`、`crawl/crawl-deps-github/index.ts`、`crawl/crawl-deps-npm/index.ts`、`crawl/crawl-deps-pypi/index.ts`、`crawl/crawl-extract-model/index.ts`、`crawl/tool-crawl/index.ts`、`fs/fs-local/index.ts`、`fs/tool-fs/index.ts`、`llm/llm-deepseek/index.ts`、`web/tool-web/index.ts`、`web/web-deepseek/index.ts`、`web/web-fetch-http/index.ts`、`web/web-tavily/index.ts` | 无 | **0** | 叶子：改动不影响其它模块 |
+| `app/index.ts`、`cli/bin.ts`、`core/agent-loop/index.ts`、`core/session/jsonl.ts`、`core/tool-task/index.ts`、`crawl/crawl-deps-github/index.ts`、`crawl/crawl-deps-npm/index.ts`、`crawl/crawl-deps-pypi/index.ts`、`crawl/crawl-extract-model/index.ts`、`crawl/tool-crawl/index.ts`、`fs/fs-local/index.ts`、`fs/tool-fs/index.ts`、`llm/llm-deepseek/index.ts`、`web/tool-web/index.ts`、`web/web-deepseek/index.ts`、`web/web-fetch-http/index.ts`、`web/web-serper/index.ts`、`web/web-tavily/index.ts` | 无 | **0** | 叶子：改动不影响其它模块 |
 
-**结论**：`llm/llm/types.ts` 是最高入度热点（类型公共语汇）；`core/tools/index.ts` 被 4 个 tool 引用（tool-fs / tool-web / tool-crawl / tool-task）；**17 个文件是零入度叶子**（provider / tool / 入口），可以独立替换而不影响别人——这就是 seam 的价值。
+**结论**：`llm/llm/types.ts` 是最高入度热点（类型公共语汇）；`core/tools/index.ts` 被 4 个 tool 引用（tool-fs / tool-web / tool-crawl / tool-task）；**18 个文件是零入度叶子**（provider / tool / 入口），可以独立替换而不影响别人——这就是 seam 的价值。
 
 ### 2.3 跨域依赖矩阵（域 → 域）
 
@@ -274,20 +276,11 @@ flowchart LR
 | **cli** | ✅ | — | — | — | — | — | ✅ 域内 | — |
 | **util** | — | — | — | — | — | — | — | ✅ 域内 |
 
-**读法**：`core` 依赖 `llm` 的类型语汇，`llm` 不反向依赖 `core`；`fs`/`web`/`crawl` 只依赖 `core/tools` 的契约、彼此不相识；`app` 只 import 类型（agent/session），`cli` 只 import 类型（agent）。**没有双向箭头**。
+**读法**：`core` 依赖 `llm` 的类型语汇，`llm` 不反向依赖 `core`；`fs`/`web`/`crawl` 只依赖 `core/tools` 的契约、彼此不相识；`app`/`cli` 只 import 类型（agent/session）。**没有双向箭头**。
 
-type-only 的跨域 import（编译后消失，已记录在案）：- app/index.ts → core/agent/index.ts (AgentHandle)
-- app/mapping.ts → llm/llm/types.ts (LlmUsage)
-- app/replay.ts → core/session/index.ts (Session)
-- cli/bin.ts → core/agent/index.ts (AgentHandle)
-- core/agent-loop/index.ts → llm/llm/index.ts (LlmUsage,Message,StreamRequest,ToolCall)
-- core/agent/types.ts → llm/llm/types.ts (LlmUsage,ToolCall)
-- core/session/index.ts → llm/llm/types.ts (Message)
-- core/session/types.ts → llm/llm/types.ts (Message,ToolCall)
-- core/tools/types.ts → llm/llm/types.ts (ToolSchema)
-- crawl/tool-crawl/index.ts → core/tools/index.ts (ToolDefinition)
-- fs/tool-fs/index.ts → core/tools/index.ts (ToolDefinition)
-- web/tool-web/index.ts → core/tools/index.ts (ToolDefinition)
+type-only 的跨域 import（编译后消失，已记录在案，不构成运行时依赖）：
+
+- `app/mapping.ts` → `llm/llm/types.ts`（`LlmUsage`）
 
 ---
 
@@ -346,11 +339,13 @@ flowchart BT
   m_src_web_web_deepseek_index --> web
   m_src_web_web_fetch_http_index["web-fetch-http"]
   m_src_web_web_fetch_http_index --> web
+  m_src_web_web_serper_index["web-serper"]
+  m_src_web_web_serper_index --> web
   m_src_web_web_tavily_index["web-search-tavily"]
   m_src_web_web_tavily_index --> web
 ```
 
-### 3.2 装载顺序（`cordis.patch.yml` 21 行 → 3 个层次）
+### 3.2 装载顺序（`cordis.patch.yml` 22 行 → 3 个层次）
 
 ```mermaid
 flowchart TB
@@ -369,6 +364,7 @@ flowchart TB
     b_web_deepseek["web-deepseek → web"]
     b_web_fetch_http["web-fetch-http → web"]
     b_web_search_tavily["web-search-tavily → web"]
+    b_web_serper["web-serper → web"]
   end
   subgraph S3["第 3 层 · 依赖 tools / agents"]
     c_agent_loop["agent-loop → agents, llm, sessions, systemPrompt, tools"]
@@ -419,7 +415,7 @@ sequenceDiagram
   A-->>U: 最终回答（TUI 消息流 / stdout / NDJSON）
 ```
 
-**关键点**：`agent-loop` 是唯一调度者，`inject = [agents, llm, sessions, systemPrompt, tools]`——这是它 inject 最长的原因。子代理（`tool-task`）在此链内再走一遍 `agents.run`（depth 守卫禁递归）；provider 只通过 seam 被 `tools` 调用。
+**关键点**：`agent-loop` 是唯一调度者，`inject = [agents, llm, sessions, systemPrompt, tools]`。子代理（`tool-task`）在此链内再走一遍 `agents.run`（depth 守卫禁递归）；provider 只通过 seam 被 `tools` 调用。
 
 ---
 
@@ -429,7 +425,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `llm/llm/types.ts` | 无 | `Message`、`ToolCall`、`ToolSchema`、`StreamEvent`、`LlmAdapter`、`LlmService` |
 | `fs/fs/types.ts` | 无 | `FsProvider`、`ReadResult`、`FileStat` |
-| `web/web/types.ts` | 无 | `WebProvider`、`SearchResult`、`FetchResult`、`WebErrorCode` |
+| `web/web/types.ts` | 无 | `WebProvider`、`SearchRequest`、`SearchResult`、`FetchResult`、`WebErrorCode` |
 | `crawl/crawl/types.ts` | 无 | `CrawlAdapter`、`CrawlNode`、`CrawlOptions`、`CrawlResult`、`CrawlOutcome` |
 | `core/session/types.ts` | llm types | `Session`、`SessionEvent`、`SessionStore`、`EventTypes` |
 | `core/tools/types.ts` | llm types | `ToolDefinition`、`ToolResult`、`ToolsService` |
@@ -441,11 +437,35 @@ sequenceDiagram
 
 ## 6. 对外依赖列表
 
-### 6.1 对外暴露的模块（`exports` 23 条模块 + `./package.json`）
+### 6.1 对外暴露的模块（`exports` 24 条模块 + `./package.json`）
 
 | 导入名 | 源码入口 | 构建产物 | 对外提供 |
 | --- | --- | --- | --- |
-['| `./agent` | `./src/core/agent/index.ts` | `./lib/core/agent/index.js` | 插件模块 |', '| `./agent-loop` | `./src/core/agent-loop/index.ts` | `./lib/core/agent-loop/index.js` | 插件模块 |', '| `./crawl` | `./src/crawl/crawl/index.ts` | `./lib/crawl/crawl/index.js` | 插件模块 |', '| `./crawl-deps-github` | `./src/crawl/crawl-deps-github/index.ts` | `./lib/crawl/crawl-deps-github/index.js` | 插件模块 |', '| `./crawl-deps-npm` | `./src/crawl/crawl-deps-npm/index.ts` | `./lib/crawl/crawl-deps-npm/index.js` | 插件模块 |', '| `./crawl-deps-pypi` | `./src/crawl/crawl-deps-pypi/index.ts` | `./lib/crawl/crawl-deps-pypi/index.js` | 插件模块 |', '| `./crawl-extract-model` | `./src/crawl/crawl-extract-model/index.ts` | `./lib/crawl/crawl-extract-model/index.js` | 插件模块 |', '| `./fs` | `./src/fs/fs/index.ts` | `./lib/fs/fs/index.js` | 插件模块 |', '| `./fs-local` | `./src/fs/fs-local/index.ts` | `./lib/fs/fs-local/index.js` | 插件模块 |', '| `./llm` | `./src/llm/llm/index.ts` | `./lib/llm/llm/index.js` | 插件模块 |', '| `./llm-deepseek` | `./src/llm/llm-deepseek/index.ts` | `./lib/llm/llm-deepseek/index.js` | 插件模块 |', '| `./package.json` | `./package.json` | — | 包描述文件（`dsh-mini/package.json` 查询用） |', '| `./session` | `./src/core/session/index.ts` | `./lib/core/session/index.js` | 插件模块 |', '| `./session-jsonl` | `./src/core/session/jsonl.ts` | `./lib/core/session/jsonl.js` | 插件模块 |', '| `./system-prompt` | `./src/core/system-prompt/index.ts` | `./lib/core/system-prompt/index.js` | 插件模块 |', '| `./tool-crawl` | `./src/crawl/tool-crawl/index.ts` | `./lib/crawl/tool-crawl/index.js` | 插件模块 |', '| `./tool-fs` | `./src/fs/tool-fs/index.ts` | `./lib/fs/tool-fs/index.js` | 插件模块 |', '| `./tool-task` | `./src/core/tool-task/index.ts` | `./lib/core/tool-task/index.js` | 插件模块 |', '| `./tool-web` | `./src/web/tool-web/index.ts` | `./lib/web/tool-web/index.js` | 插件模块 |', '| `./tools` | `./src/core/tools/index.ts` | `./lib/core/tools/index.js` | 插件模块 |', '| `./web` | `./src/web/web/index.ts` | `./lib/web/web/index.js` | 插件模块 |', '| `./web-deepseek` | `./src/web/web-deepseek/index.ts` | `./lib/web/web-deepseek/index.js` | 插件模块 |', '| `./web-fetch-http` | `./src/web/web-fetch-http/index.ts` | `./lib/web/web-fetch-http/index.js` | 插件模块 |', '| `./web-tavily` | `./src/web/web-tavily/index.ts` | `./lib/web/web-tavily/index.js` | 插件模块 |']
+| `./agent` | `./src/core/agent/index.ts` | `./lib/core/agent/index.js` | 插件模块 |
+| `./agent-loop` | `./src/core/agent-loop/index.ts` | `./lib/core/agent-loop/index.js` | 插件模块 |
+| `./crawl` | `./src/crawl/crawl/index.ts` | `./lib/crawl/crawl/index.js` | 插件模块 |
+| `./crawl-deps-github` | `./src/crawl/crawl-deps-github/index.ts` | `./lib/crawl/crawl-deps-github/index.js` | 插件模块 |
+| `./crawl-deps-npm` | `./src/crawl/crawl-deps-npm/index.ts` | `./lib/crawl/crawl-deps-npm/index.js` | 插件模块 |
+| `./crawl-deps-pypi` | `./src/crawl/crawl-deps-pypi/index.ts` | `./lib/crawl/crawl-deps-pypi/index.js` | 插件模块 |
+| `./crawl-extract-model` | `./src/crawl/crawl-extract-model/index.ts` | `./lib/crawl/crawl-extract-model/index.js` | 插件模块 |
+| `./fs` | `./src/fs/fs/index.ts` | `./lib/fs/fs/index.js` | 插件模块 |
+| `./fs-local` | `./src/fs/fs-local/index.ts` | `./lib/fs/fs-local/index.js` | 插件模块 |
+| `./llm` | `./src/llm/llm/index.ts` | `./lib/llm/llm/index.js` | 插件模块 |
+| `./llm-deepseek` | `./src/llm/llm-deepseek/index.ts` | `./lib/llm/llm-deepseek/index.js` | 插件模块 |
+| `./package.json` | `./package.json` | — | 包描述文件（查询用，非插件） |
+| `./session` | `./src/core/session/index.ts` | `./lib/core/session/index.js` | 插件模块 |
+| `./session-jsonl` | `./src/core/session/jsonl.ts` | `./lib/core/session/jsonl.js` | 插件模块 |
+| `./system-prompt` | `./src/core/system-prompt/index.ts` | `./lib/core/system-prompt/index.js` | 插件模块 |
+| `./tool-crawl` | `./src/crawl/tool-crawl/index.ts` | `./lib/crawl/tool-crawl/index.js` | 插件模块 |
+| `./tool-fs` | `./src/fs/tool-fs/index.ts` | `./lib/fs/tool-fs/index.js` | 插件模块 |
+| `./tool-task` | `./src/core/tool-task/index.ts` | `./lib/core/tool-task/index.js` | 插件模块 |
+| `./tool-web` | `./src/web/tool-web/index.ts` | `./lib/web/tool-web/index.js` | 插件模块 |
+| `./tools` | `./src/core/tools/index.ts` | `./lib/core/tools/index.js` | 插件模块 |
+| `./web` | `./src/web/web/index.ts` | `./lib/web/web/index.js` | 插件模块 |
+| `./web-deepseek` | `./src/web/web-deepseek/index.ts` | `./lib/web/web-deepseek/index.js` | 插件模块 |
+| `./web-fetch-http` | `./src/web/web-fetch-http/index.ts` | `./lib/web/web-fetch-http/index.js` | 插件模块 |
+| `./web-serper` | `./src/web/web-serper/index.ts` | `./lib/web/web-serper/index.js` | 插件模块 |
+| `./web-tavily` | `./src/web/web-tavily/index.ts` | `./lib/web/web-tavily/index.js` | 插件模块 |
 
 可执行入口：`bin.dsh → bin/dsh.js`（`pnpm link --global` 后直接 `dsh "prompt"`；`dsh doctor` 环境诊断）。
 
@@ -472,17 +492,17 @@ sequenceDiagram
 
 | 内置模块 | 使用文件 | 文件数 |
 | --- | --- | --- |
-| `node:dns/promises` | `web/web-fetch-http/index.ts` | 1 个文件 |
-| `node:fs` | `cli/bin.ts` | 1 个文件 |
-| `node:fs/promises` | `cli/doctor.ts`, `core/session/jsonl.ts`, `crawl/crawl/cache.ts`, `fs/fs-local/index.ts` | 4 个文件 |
-| `node:http` | `util/http.ts`, `web/web-fetch-http/index.ts` | 2 个文件 |
-| `node:https` | `util/http.ts`, `web/web-fetch-http/index.ts` | 2 个文件 |
-| `node:net` | `web/web-fetch-http/index.ts` | 1 个文件 |
-| `node:path` | `cli/bin.ts`, `core/session/jsonl.ts`, `crawl/crawl/cache.ts`, `fs/fs-local/index.ts` | 4 个文件 |
-| `node:readline/promises` | `cli/doctor.ts` | 1 个文件 |
-| `node:url` | `cli/bin.ts` | 1 个文件 |
-| `node:util` | `cli/bin.ts` | 1 个文件 |
-| `node:zlib` | `util/http.ts` | 1 个文件 |
+| `node:dns/promises` | `web/web-fetch-http/index.ts` | 1 |
+| `node:fs` | `cli/bin.ts` | 1 |
+| `node:fs/promises` | `cli/doctor.ts`, `core/session/jsonl.ts`, `crawl/crawl/cache.ts`, `fs/fs-local/index.ts` | 4 |
+| `node:http` | `util/http.ts`, `web/web-fetch-http/index.ts` | 2 |
+| `node:https` | `util/http.ts`, `web/web-fetch-http/index.ts` | 2 |
+| `node:net` | `web/web-fetch-http/index.ts` | 1 |
+| `node:path` | `cli/bin.ts`, `core/session/jsonl.ts`, `crawl/crawl/cache.ts`, `fs/fs-local/index.ts` | 4 |
+| `node:readline/promises` | `cli/doctor.ts` | 1 |
+| `node:url` | `cli/bin.ts` | 1 |
+| `node:util` | `cli/bin.ts` | 1 |
+| `node:zlib` | `util/http.ts` | 1 |
 
 ### 6.5 外部服务（可选，缺 key 时装载不报错）
 
@@ -491,6 +511,7 @@ sequenceDiagram
 | DeepSeek Chat Completions | `https://api.deepseek.com` | `llm-deepseek` | `DEEPSEEK_API_KEY` |
 | DeepSeek Server-side Search | `https://api.deepseek.com`（`/v1/tools/search`） | `web-deepseek` | `DEEPSEEK_API_KEY`（复用模型的 key） |
 | Tavily Search | `https://api.tavily.com/search` | `web-tavily` | `TAVILY_API_KEY` |
+| Serper（Google 搜索） | `https://google.serper.dev/search` | `web-serper` | `SERPER_API_KEY` |
 | PyPI / npm registry / GitHub API | 各自公开端点 | crawl 适配器 | 无（GitHub 可选 `GITHUB_TOKEN` 提额） |
 
 ---
@@ -500,7 +521,7 @@ sequenceDiagram
 | 编号 | 规则 | 检查方式 | 当前结果 |
 | --- | --- | --- | --- |
 | D1 | `types.ts` 不得 import 任何 `index.ts` | `grep -l index $(find src -name types.ts)` | PASS（0 处） |
-| D2 | seam 的 `index.ts` 不得 import 本域 provider | `grep -E "web-tavily|web-fetch-http|web-deepseek" src/web/web/index.ts` | PASS（0 处） |
+| D2 | seam 的 `index.ts` 不得 import 本域 provider | `grep -E "web-tavily|web-fetch-http|web-deepseek|web-serper" src/web/web/index.ts` | PASS（0 处） |
 | D3 | provider 只 import 本域 seam 与 `util/http` | 逐文件查 import | PASS |
 | D4 | `tool-*` 只 import `ToolDefinition` | 查 `tool-*/index.ts` 的 import | PASS（cordis/schemastery/tools） |
 | D5 | 每个模块目录必须有 `index.ts` 与 `README.md` | 遍历 `src/*/*/` 目录 | PASS |

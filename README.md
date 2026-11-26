@@ -117,7 +117,7 @@ docs/                       — 设计文档（[使用文档](docs/usage.md) · 
 .local/                     — 本机工具（gitignored）
 lib/                        — tsc 构建产物（gitignored）
 bin/dsh.js                  — 全局命令入口（pnpm link --global 后用 dsh 调用）
-cordis.patch.yml            — 21 个插件入口的默认组合
+cordis.patch.yml            — 22 个插件入口（web-deepseek → web-tavily → web-serper 三级搜索链）的默认组合
 presets/                    — 组合预设（minimal.yml、no-crawl.yml；支持 extends/disable 分层，standard 复用默认组合）
 AGENTS.md                   — 协作/实现约束（CLAUDE.md 是它的 symlink）
 
@@ -125,7 +125,7 @@ tests/                      — *.spec.ts，使用 node:test
 docs/                       — 设计文档（[使用文档](docs/usage.md) · [TUI 规范](docs/tui.md)）
 .local/                     — 本机工具（gitignored）
 lib/                        — tsc 构建产物（gitignored）
-cordis.patch.yml            — 21 个插件入口的默认组合
+cordis.patch.yml            — 22 个插件入口（web-deepseek → web-tavily → web-serper 三级搜索链）的默认组合
 presets/                    — 组合预设（minimal.yml；standard 复用上面的默认组合）
 AGENTS.md                   — 协作/实现约束（CLAUDE.md 是它的 symlink）
 ```

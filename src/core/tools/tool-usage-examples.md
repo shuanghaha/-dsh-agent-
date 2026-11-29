@@ -11,7 +11,7 @@
 | `read` | `fs/tool-fs` | 读文件，输出带行号 | 无 | 要看实现、配置、日志 |
 | `write` | `fs/tool-fs` | 覆盖写整个文件 | ✅ 磁盘写 | 生成报告、新建文件 |
 | `edit` | `fs/tool-fs` | 精确替换一段文本 | ✅ 磁盘写 | 改一处代码/一行配置 |
-| `web_search` | `web/tool-web` | 联网搜索 | 外部请求 | 需要最新资料（有 Tavily key 时） |
+| `web_search` | `web/tool-web` | 联网搜索 | 外部请求 | 需要最新资料（至少一个搜索 provider 的 key 可用时） |
 | `web_fetch` | `web/tool-web` | 抓取单个网页正文 | 外部请求 | 已知 URL、要读全文 |
 | `task` | `core/tool-task` | 派子代理完成自洽子任务 | 额外模型调用 | 独立、可并行、不想污染主上下文 |
 | `crawl_seed` | `crawl/tool-crawl` | 采集依赖树并多源核验 | 外部请求 + 磁盘写 | 查依赖 / license 冲突 / 核验 |
@@ -148,13 +148,13 @@ Edited .local/probe-demo.md.
 
 ### 错误形态（本机真实返回）
 
-没有配置 Tavily key 时：
+默认链路按 DeepSeek → Tavily → Serper 顺序尝试，缺 key 的后端会被跳过。三个搜索后端都没有 key 时，最终报最后一个：
 
 ```
-Tool "web_search" failed: Missing API key: set TAVILY_API_KEY in the environment or .env file
+Tool "web_search" failed: Missing API key: set SERPER_API_KEY in the environment or .env file
 ```
 
-注意：**工具本身仍然可见、仍可被调用**，只是执行期返回错误。这比"隐藏工具"更好——模型能理解"搜索能力当前不可用"，而不是困惑于工具突然消失。
+注意：**工具本身仍然可见、仍可被调用**，只是执行期返回错误。这比"隐藏工具"更好——模型能理解"搜索能力当前不可用"，而不是困惑于工具突然消失。组合开启 `adaptive: true` 时尝试顺序可能变化，但返回与错误形态不变。
 
 ---
 

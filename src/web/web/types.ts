@@ -50,8 +50,22 @@ export interface FetchResult {
 
 /** A concrete web backend. A provider may implement either capability. */
 export interface WebProvider {
+  /** 稳定标识，用于统计与诊断；省略时由服务按注册序号兜底。 */
+  name?: string
   search?(request: SearchRequest): Promise<SearchResult[]>
   fetch?(request: FetchRequest): Promise<FetchResult>
+}
+
+/** 单个 provider 的窗口统计；只读快照，不进入模型上下文。 */
+export interface WebProviderStats {
+  name: string
+  attempts: number
+  nonEmpty: number
+  empty: number
+  errors: number
+  disabled: boolean
+  averageLatencyMs: number
+  score: number
 }
 
 export interface WebService {
@@ -61,4 +75,6 @@ export interface WebService {
   fetch(request: FetchRequest): Promise<FetchResult>
   /** Which capabilities currently have a provider. */
   ready(): { search: boolean; fetch: boolean }
+  /** 当前注册顺序与窗口统计。 */
+  stats(): WebProviderStats[]
 }

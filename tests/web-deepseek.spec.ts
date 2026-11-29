@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import test from 'node:test'
 import { createProvider } from '../src/web/web-deepseek/index.ts'
+import { WebError } from '../src/web/web/index.ts'
 
 // WebProvider 的 search / fetch 是可选的（seam 允许 provider 只实现一半）；
 // 这些用例测的就是 deepseek provider，所以断言能力存在而不是到处用 `!`。
@@ -110,8 +111,12 @@ test('fetch 返回 markdown 正文', async () => {
 
 test('缺 key 时抛出明确错误', async () => {
   const provider = createProvider({ endpoint: 'http://127.0.0.1:1', apiKeyEnv: 'DEFINITELY_MISSING_KEY', maxResults: 3, timeoutMs: 1000 })
+  assert.equal(provider.name, 'deepseek')
   await assert.rejects(
     () => requireSearch(provider)({ query: 'x' }),
-    /Missing API key: set DEFINITELY_MISSING_KEY/,
+    (error: unknown) =>
+      error instanceof WebError &&
+      error.code === 'unavailable' &&
+      /Missing API key: set DEFINITELY_MISSING_KEY/.test(error.message),
   )
 })

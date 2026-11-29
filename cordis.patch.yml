@@ -62,6 +62,9 @@
         readMaxLines: 2000
 
     # ---- web seam --------------------------------------------------------
+    - id: web-search-backend
+      name: 'dsh-mini/web-search-backend'
+
     - id: web
       name: 'dsh-mini/web'
 

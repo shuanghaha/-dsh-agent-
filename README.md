@@ -98,11 +98,14 @@ src/                        # 一个目录 = 一个 Cordis 插件模块
     http.ts                                   — httpJson / pool
   web/                      # 搜索/抓取 seam、provider 与工具
     web/                    ctx.web           — 搜索/抓取 seam
-      index.ts                                — provider 选择（首个成功者）与错误策略
-      types.ts                                — 叶子契约：WebProvider / SearchResult / FetchResult
-    web-deepseek/                             — DeepSeek 服务端搜索 provider（首选）
+      index.ts                                — provider 注册、failover、可选自适应排序、错误策略
+      selector.ts                             — 滑动窗口统计、打分与排序（内部）
+      types.ts                                — 叶子契约：WebProvider / WebProviderStats / SearchResult / FetchResult
+    web-deepseek/                             — DeepSeek 服务端搜索 provider（默认首选）
       index.ts
-    web-tavily/                               — Tavily 搜索 provider（兜底）
+    web-tavily/                               — Tavily 搜索 provider（后备）
+      index.ts
+    web-serper/                               — Serper（Google）搜索 provider（第三后备）
       index.ts
     web-fetch-http/                           — HTTP(S) 抓取 provider
       index.ts
@@ -117,7 +120,7 @@ docs/                       — 设计文档（[使用文档](docs/usage.md) · 
 .local/                     — 本机工具（gitignored）
 lib/                        — tsc 构建产物（gitignored）
 bin/dsh.js                  — 全局命令入口（pnpm link --global 后用 dsh 调用）
-cordis.patch.yml            — 22 个插件入口（web-deepseek → web-tavily → web-serper 三级搜索链）的默认组合
+cordis.patch.yml            — 23 个插件入口（web-deepseek → web-tavily → web-serper 三级搜索链）的默认组合
 presets/                    — 组合预设（minimal.yml、no-crawl.yml；支持 extends/disable 分层，standard 复用默认组合）
 AGENTS.md                   — 协作/实现约束（CLAUDE.md 是它的 symlink）
 
@@ -125,7 +128,7 @@ tests/                      — *.spec.ts，使用 node:test
 docs/                       — 设计文档（[使用文档](docs/usage.md) · [TUI 规范](docs/tui.md)）
 .local/                     — 本机工具（gitignored）
 lib/                        — tsc 构建产物（gitignored）
-cordis.patch.yml            — 22 个插件入口（web-deepseek → web-tavily → web-serper 三级搜索链）的默认组合
+cordis.patch.yml            — 23 个插件入口（web-deepseek → web-tavily → web-serper 三级搜索链）的默认组合
 presets/                    — 组合预设（minimal.yml；standard 复用上面的默认组合）
 AGENTS.md                   — 协作/实现约束（CLAUDE.md 是它的 symlink）
 ```
@@ -245,7 +248,7 @@ API key 只从环境变量读取，不写入 `cordis.patch.yml`，也不进入 s
 
 ### Phase 4 — Web 工具
 
-- [x] `web`：`search()` / `fetch()`、provider 选择、`WebError`、readiness
+- [x] `web`：`search()` / `fetch()`、provider 注册与 failover、可选自适应排序、`stats()`、`WebError`、readiness
 - [x] `web-tavily`：搜索请求与结果映射、超时、错误归一化
 - [x] `web-fetch-http`：SSRF 防护、连接时 DNS 复核、大小/超时限制、HTML -> markdown、untrusted 标记
 - [x] `tool-web`：`web_search` / `web_fetch` schema、格式化、prompt guidance

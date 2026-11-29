@@ -6,7 +6,7 @@ Serper（serper.dev）搜索 provider：Google 搜索结果，作为 `ctx.web` �
 
 | 文件 | 行数 | 职责 |
 | --- | --- | --- |
-| `index.ts` | ~110 | search-only `WebProvider`：POST `{endpoint}`（`X-API-KEY` 头），映射 `organic[].{title,link,snippet}` → `SearchResult` |
+| `index.ts` | 113 | search-only `WebProvider`：POST `{endpoint}`（`X-API-KEY` 头），映射 `organic[].{title,link,snippet}` → `SearchResult` |
 
 ## 模块内关系图
 
@@ -26,7 +26,7 @@ index.ts  （单文件模块）
 ## 不负责
 
 - 不做抓取（Serper 的 scrape 端点未接，抓取走 `web-fetch-http` / `web-deepseek`）。
-- 不感知 failover 顺序——优先级由组合装载顺序决定，本模块只注册自己。
+- 不感知 failover 顺序——默认优先级由组合装载顺序决定，本模块只注册自己（`name: 'serper'`）。开启 `adaptive` 后由 `ctx.web` 按窗口统计调序。
 
 ## 契约
 
@@ -46,4 +46,5 @@ index.ts  （单文件模块）
 ## 注意事项
 
 - 免费 2500 次后按次计费，适合作为第三通道兜底而非主通道。
+- 当前 `adaptive` 没有付费/免费上限，理论上可把 Serper 临时提升到免费源之前；这是已知取舍，等计费成为实际问题再加 `costRank` 约束。
 - 响应里 `knowledgeGraph` / `answerBox` 等附加字段未映射，只取 `organic`。

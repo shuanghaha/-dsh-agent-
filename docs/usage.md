@@ -148,7 +148,7 @@ $ dsh --json -p "hi" | head -2
 ### 4.3 失败长什么样
 
 ```text
-▌ web_search 失败：Missing API key: set TAVILY_API_KEY …  (/expand)
+▌ web_search 失败：Missing API key: set DEEPSEEK_API_KEY …  (/expand)
 ```
 
 竖条变红、只显示首行错误。展开看完整报错；`/expand` 后如果还看不懂，先把 `.env` 里的 key 补齐再试。
@@ -235,7 +235,7 @@ flowchart LR
 确认窗口高度 ≥ 20 行、且当前焦点在终端。若 `dsh` 在管道/CI 里运行（stdin 不是 TTY），会走 one-shot 分支而不是 TUI，用 `-p` 显式传 prompt。
 
 **搜索报 key 错误？**
-`web_search` 按顺序试 provider：先 DeepSeek（`DEEPSEEK_API_KEY`），再 Tavily（`TAVILY_API_KEY`）。两个都缺就报 `no web search provider is registered`。把对应 key 写进 `.env` 或环境变量。
+`web_search` 默认按顺序试 provider：DeepSeek（`DEEPSEEK_API_KEY`）→ Tavily（`TAVILY_API_KEY`）→ Serper（`SERPER_API_KEY`）。某个后端缺 key 会抛 `unavailable` 并自动切下一个；全部缺 key 时最终报最后一个缺 key 错误。把对应 key 写进 `.env` 或环境变量。`dsh-mini/web` 可选开启 `adaptive: true`，按每个后端最近 `windowSize` 次结果调序（默认关闭，见 `src/web/web/README.md`）。
 
 **中文和其他字符对不齐？**
 终端字体需要等宽且 CJK 宽度为 2。`▍ ╭ ╰ ▌` 这类符号在 Nerd Font 与常见等宽字体里都正常；若出现错位，先换字体再排查。

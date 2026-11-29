@@ -255,6 +255,7 @@ function requestOnce(url: URL, signal: AbortSignal, allowPrivateHosts: boolean):
 
 export function createProvider(config: ResolvedConfig): WebProvider {
   return {
+    name: 'fetch-http',
     async fetch(request: FetchRequest): Promise<FetchResult> {
       let current = request.url
       for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {

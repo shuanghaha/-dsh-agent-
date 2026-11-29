@@ -10,6 +10,7 @@ import * as systemPrompt from '../src/core/system-prompt/index.ts'
 import * as toolWeb from '../src/web/tool-web/index.ts'
 import * as tools from '../src/core/tools/index.ts'
 import * as web from '../src/web/web/index.ts'
+import * as searchBackend from '../src/web/web-search-backend/index.ts'
 
 test('组合 llm 与 web search：模型发起工具调用并消费搜索结果', async () => {
   const ctx = new Context()
@@ -17,6 +18,7 @@ test('组合 llm 与 web search：模型发起工具调用并消费搜索结果'
   await ctx.plugin(systemPrompt as any, { includeRuntimeContext: false })
   await ctx.plugin(llm)
   await ctx.plugin(tools)
+  await ctx.plugin(searchBackend as any)
   await ctx.plugin(web)
   await ctx.plugin(toolWeb as any, { search: true, fetch: false, searchMaxResults: 5 })
   await ctx.plugin(agent)

@@ -10,12 +10,13 @@
 import type { Context } from 'cordis'
 import z from 'schemastery'
 import { httpJson } from '../../util/http.ts'
-import type {
-  FetchRequest,
-  FetchResult,
-  SearchRequest,
-  SearchResult,
-  WebProvider,
+import {
+  WebError,
+  type FetchRequest,
+  type FetchResult,
+  type SearchRequest,
+  type SearchResult,
+  type WebProvider,
 } from '../web/index.ts'
 
 export const name = 'web-deepseek'
@@ -60,7 +61,7 @@ interface DeepseekFetchResult {
 function bearerKey(envName: string): string {
   const key = process.env[envName]
   if (!key) {
-    throw new Error(`Missing API key: set ${envName} in the environment or .env file`)
+    throw new WebError('unavailable', `Missing API key: set ${envName} in the environment or .env file`)
   }
   return key
 }
@@ -72,6 +73,7 @@ export function createProvider(config: ResolvedConfig): WebProvider {
   })
 
   return {
+    name: 'deepseek',
     async search(request: SearchRequest): Promise<SearchResult[]> {
       const data = await httpJson<{ results?: DeepseekSearchResult[] }>(
         `${config.endpoint}/v1/tools/search`,

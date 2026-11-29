@@ -96,6 +96,7 @@ test('HTTP 错误归一化为 WebError(http)', async () => {
 
 test('缺 key 时抛出明确错误，不发起请求', async () => {
   const provider = createProvider({ endpoint: 'http://127.0.0.1:1', apiKeyEnv: 'DEFINITELY_MISSING_KEY', maxResults: 3, timeoutMs: 1000 })
+  assert.equal(provider.name, 'serper')
   await assert.rejects(
     () => requireSearch(provider)({ query: 'x' }),
     /Missing API key: set DEFINITELY_MISSING_KEY/,

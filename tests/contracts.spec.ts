@@ -7,6 +7,7 @@ import * as toolFs from '../src/fs/tool-fs/index.ts'
 import * as toolWeb from '../src/web/tool-web/index.ts'
 import * as tools from '../src/core/tools/index.ts'
 import * as web from '../src/web/web/index.ts'
+import * as searchBackend from '../src/web/web-search-backend/index.ts'
 
 /** Compare the model-facing contract without prompt wording. */
 function shape(value: unknown): unknown {
@@ -27,6 +28,7 @@ test('tool schema 契约保持稳定', async () => {
   await ctx.plugin(tools)
   await ctx.plugin(fs)
   await ctx.plugin(toolFs as any)
+  await ctx.plugin(searchBackend as any)
   await ctx.plugin(web)
   await ctx.plugin(toolWeb as any)
 

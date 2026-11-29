@@ -6,7 +6,7 @@
 
 | 文件 | 行数 | 职责 |
 | --- | --- | --- |
-| `index.ts` | 331 | URL 筛选、连接期 DNS 复核、重定向跟随、大小限制、HTML→markdown、`createProvider`、`apply` |
+| `index.ts` | 332 | URL 筛选、连接期 DNS 复核、重定向跟随、大小限制、HTML→markdown、`createProvider`、`apply` |
 
 单文件模块，无内部依赖。
 
@@ -48,6 +48,7 @@
 ## 契约
 
 - Config：`timeoutMs`、`maxBodyBytes`、`maxOutputChars`、`allowPrivateHosts`（默认 `false`）
+- provider 的 `name` 为 `fetch-http`；只实现 `fetch`，不参与搜索统计
 - 导出：`createProvider`、`assertAllowedUrl`、`guardedLookup`、`htmlToMarkdown`、`isPrivateAddress`
 
 ## 使用示例

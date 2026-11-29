@@ -13,10 +13,10 @@
 | 形态 | 说明 |
 | --- | --- |
 | CLI | TUI（默认，TTY 下进入）、`-p "任务"`（one-shot）、管道输入、`--json`（NDJSON 事件流） |
-| 库 | 22 个模块、71 条 exports，以 `dsh-mini/<模块>` 暴露，可被其他项目引用 |
+| 库 | 25 个模块、26 条 exports，以 `dsh-mini/<模块>` 暴露，可被其他项目引用 |
 | 组合 | 全部能力是 Cordis 插件：`cordis.patch.yml` 为默认组合，`--preset` 换整套、`--patch` 叠加覆盖、`--dump-config` 打印装配结果 |
 
-**当前状态**：harness、爬虫域、Web 域与 TUI 壳层均已实现并通过验证（22 个模块、44 个源文件、6076 行、150 个测试全过、24 条 exports（23 个模块 + ./package.json））。爬虫域支持 **PyPI + npm + GitHub 三源采集与交叉核验**、落盘缓存与可复现输出；Web 域支持 **DeepSeek 搜索/抓取 + Tavily 双 provider 自动 failover**；新增**单层子代理（task 工具）**用于任务级并行；TUI 壳层（`src/app`）提供斜杠命令入口、按 schema 渲染的工具行、`NO_COLOR` 与双主题；CLI 另有 `--json` 事件流供脚本消费。OSV 适配器留 M3。
+**当前状态**：harness、爬虫域、Web 域与 TUI 壳层均已实现并通过验证（25 个模块、48 个源文件、6795 行、171 个测试全过、26 条 exports（25 个模块 + ./package.json））。爬虫域支持 **PyPI + npm + GitHub 三源采集与交叉核验**、落盘缓存与可复现输出；Web 域支持 **DeepSeek 搜索/抓取 + Tavily + Serper 三级搜索链 failover**（引擎模块 `web-search-backend` 支持可选自适应调序）；新增**单层子代理（task 工具）**用于任务级并行；TUI 壳层（`src/app`）提供斜杠命令入口、按 schema 渲染的工具行、`NO_COLOR` 与双主题；CLI 另有 `--json` 事件流供脚本消费。OSV 适配器留 M3。
 
 ## 2. 背景与问题
 
@@ -105,7 +105,7 @@
 | FR-03 | 工具注册与执行：schema 投影、JSON Schema 子集校验、失败归一化 | `core/tools` |
 | FR-04 | 文件工具：read / write / edit | `fs/tool-fs` |
 | FR-05 | 文件系统 seam：root 约束、symlink 拒绝、编码检测 | `fs/fs` + `fs/fs-local` |
-| FR-06 | Web 能力：搜索与抓取，**DeepSeek（主力，服务端代抓）+ Tavily（备）+ 自动 failover**；直抓路径含 SSRF 防护 + HTML→markdown | `web/web` + 3 provider + `tool-web` |
+| FR-06 | Web 能力：搜索与抓取，**DeepSeek（主力，服务端代抓）→ Tavily → Serper 三级 failover；可选按近期健康度自适应调序（默认关闭）**；直抓路径含 SSRF 防护 + HTML→markdown | `web/web` + 4 provider + `tool-web` |
 | FR-07 | 会话：追加式事件日志、消息投影、JSONL 持久化 | `core/session` |
 | FR-08 | 组合：`cordis.patch.yml` 14 行插件组合、loader 解析 | `cli/bin` + patch |
 | FR-09 | 提示词装配：persona + 插件注册段 + runtime context | `core/system-prompt` |

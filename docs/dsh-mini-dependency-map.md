@@ -1,7 +1,7 @@
 # dsh-mini 模块依赖图（文件级 · 详细版）
 
 > 最后更新：2026-11-26　对应提交：`a4d65d4` + Serper 批次
-> 覆盖 **45 个源文件 / 24 个插件模块 / 24 条模块 exports / 1 个 CLI 入口（bin/dsh.js）**。
+> 覆盖 **47 个源文件 / 25 个插件模块 / 25 条模块 exports / 1 个 CLI 入口（bin/dsh.js）**。
 > 本文回答四个问题：**谁能依赖谁（分层）→ 每个文件依赖了谁的哪些符号（文件级）→ 运行时靠什么通信（服务）→ 一次 turn 谁调谁（数据流）**。
 > 全部表格由脚本从源码机械提取生成（`/tmp/facts.py` 读取 import 语句），不是手抄——改完代码重跑即可再生成。
 
@@ -155,15 +155,19 @@ flowchart LR
   llm_llm_index -.->|{LlmAdapter}| llm_llm_types
   llm_llm_deepseek_index -.->|{FinishReason,LlmAdapter,Message,StreamEvent}| llm_llm_index
   web_tool_web_index -.->|{ToolDefinition}| core_tools_index
-  web_web_index -.->|{SearchResult,WebErrorCode,WebProvider}| web_web_types
+  web_web_index -->|{createEngine,SearchBackend}| web_web_search_backend_index
+  web_web_index -.->|{FetchRequest,FetchResult,SearchRequest,SearchResult}| web_web_types
   web_web_deepseek_index -->|{httpJson}| util_http
-  web_web_deepseek_index -.->|{FetchRequest,FetchResult,SearchRequest,SearchResult}| web_web_index
+  web_web_deepseek_index -->|{WebError,FetchRequest,FetchResult,SearchRequest}| web_web_index
   web_web_fetch_http_index -->|{WebError,FetchRequest,FetchResult,WebProvider}| web_web_index
+  web_web_search_backend_index -.->|{FetchRequest,FetchResult,SearchRequest,SearchResult}| web_web_types
+  web_web_search_backend_index -->|{classifyError,createSelector,ProviderSlot}| web_web_search_backend_selector
+  web_web_search_backend_selector -.->|{WebErrorCode,WebProvider,WebProviderStats}| web_web_types
   web_web_serper_index -->|{WebError,SearchRequest,SearchResult,WebProvider}| web_web_index
   web_web_tavily_index -->|{WebError,SearchRequest,SearchResult,WebProvider}| web_web_index
 ```
 
-### 2.1 全部 import 明细（45 个文件，按域）
+### 2.1 全部 import 明细（47 个文件，按域）
 
 **core 域**
 
@@ -189,7 +193,7 @@ flowchart LR
 
 | 文件 | 依赖的 src 文件 | 引用的符号 | 类型 |
 | --- | --- | --- | --- |
-| `web/web/index.ts` | src/web/web/types.ts | SearchResult, WebErrorCode, WebProvider | type |
+| `web/web/index.ts` | src/web/web-search-backend/index.ts<br/>src/web/web/types.ts | FetchRequest, FetchResult, SearchRequest, SearchResult, WebProvider, WebProviderStats<br/>createEngine, SearchBackend | type / value |
 | `web/web/types.ts` | — | （仅 cordis / schemastery / node:） | — |
 
 **crawl 域**
@@ -243,6 +247,7 @@ flowchart LR
 | `app/layout.ts` | app/brand.ts, app/index.ts, app/mapping.ts | **3** | app |
 | `core/agent/index.ts` | app/index.ts, cli/bin.ts, core/agent-loop/index.ts | **3** | app/cli/core |
 | `core/session/index.ts` | app/replay.ts, core/agent-loop/index.ts, core/session/jsonl.ts | **3** | app/core |
+| `web/web/types.ts` | web/web-search-backend/index.ts, web/web-search-backend/selector.ts, web/web/index.ts | **3** | web |
 | `app/tool-view.ts` | app/index.ts, app/mapping.ts | **2** | app |
 | `core/session/types.ts` | core/agent/types.ts, core/session/index.ts | **2** | core |
 | `llm/llm/index.ts` | core/agent-loop/index.ts, llm/llm-deepseek/index.ts | **2** | core/llm |
@@ -258,7 +263,8 @@ flowchart LR
 | `crawl/crawl/cache.ts` | crawl/crawl/index.ts | **1** | crawl |
 | `fs/fs/types.ts` | fs/fs/index.ts | **1** | fs |
 | `fs/fs/index.ts` | fs/fs-local/index.ts | **1** | fs |
-| `web/web/types.ts` | web/web/index.ts | **1** | web |
+| `web/web-search-backend/index.ts` | web/web/index.ts | **1** | web |
+| `web/web-search-backend/selector.ts` | web/web-search-backend/index.ts | **1** | web |
 | `app/index.ts`、`cli/bin.ts`、`core/agent-loop/index.ts`、`core/session/jsonl.ts`、`core/tool-task/index.ts`、`crawl/crawl-deps-github/index.ts`、`crawl/crawl-deps-npm/index.ts`、`crawl/crawl-deps-pypi/index.ts`、`crawl/crawl-extract-model/index.ts`、`crawl/tool-crawl/index.ts`、`fs/fs-local/index.ts`、`fs/tool-fs/index.ts`、`llm/llm-deepseek/index.ts`、`web/tool-web/index.ts`、`web/web-deepseek/index.ts`、`web/web-fetch-http/index.ts`、`web/web-serper/index.ts`、`web/web-tavily/index.ts` | 无 | **0** | 叶子：改动不影响其它模块 |
 
 **结论**：`llm/llm/types.ts` 是最高入度热点（类型公共语汇）；`core/tools/index.ts` 被 4 个 tool 引用（tool-fs / tool-web / tool-crawl / tool-task）；**18 个文件是零入度叶子**（provider / tool / 入口），可以独立替换而不影响别人——这就是 seam 的价值。
@@ -335,6 +341,8 @@ flowchart BT
   m_src_web_tool_web_index --> tools
   m_src_web_tool_web_index --> web
   m_src_web_tool_web_index --> systemPrompt
+  m_src_web_web_index["web"]
+  m_src_web_web_index --> searchBackend
   m_src_web_web_deepseek_index["web-deepseek"]
   m_src_web_web_deepseek_index --> web
   m_src_web_web_fetch_http_index["web-fetch-http"]
@@ -361,6 +369,7 @@ flowchart TB
     b_llm_deepseek["llm-deepseek → llm"]
     b_session_jsonl["session-jsonl → sessions"]
     b_tools["tools → systemPrompt"]
+    b_web["web → searchBackend"]
     b_web_deepseek["web-deepseek → web"]
     b_web_fetch_http["web-fetch-http → web"]
     b_web_search_tavily["web-search-tavily → web"]
@@ -437,7 +446,7 @@ sequenceDiagram
 
 ## 6. 对外依赖列表
 
-### 6.1 对外暴露的模块（`exports` 24 条模块 + `./package.json`）
+### 6.1 对外暴露的模块（`exports` 25 条模块 + `./package.json`）
 
 | 导入名 | 源码入口 | 构建产物 | 对外提供 |
 | --- | --- | --- | --- |
@@ -464,6 +473,7 @@ sequenceDiagram
 | `./web` | `./src/web/web/index.ts` | `./lib/web/web/index.js` | 插件模块 |
 | `./web-deepseek` | `./src/web/web-deepseek/index.ts` | `./lib/web/web-deepseek/index.js` | 插件模块 |
 | `./web-fetch-http` | `./src/web/web-fetch-http/index.ts` | `./lib/web/web-fetch-http/index.js` | 插件模块 |
+| `./web-search-backend` | `./src/web/web-search-backend/index.ts` | `./lib/web/web-search-backend/index.js` | 插件模块 |
 | `./web-serper` | `./src/web/web-serper/index.ts` | `./lib/web/web-serper/index.js` | 插件模块 |
 | `./web-tavily` | `./src/web/web-tavily/index.ts` | `./lib/web/web-tavily/index.js` | 插件模块 |
 

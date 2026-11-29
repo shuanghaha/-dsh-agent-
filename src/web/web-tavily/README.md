@@ -6,7 +6,7 @@
 
 | 文件 | 行数 | 职责 |
 | --- | --- | --- |
-| `index.ts` | 113 | 请求构造、结果映射、超时与错误归一化、`createProvider`、`apply` |
+| `index.ts` | 114 | 请求构造、结果映射、超时与错误归一化、`createProvider`、`apply` |
 
 单文件模块，无内部依赖。
 
@@ -43,7 +43,7 @@
 ## 契约
 
 - Config：`apiKeyEnv`（默认 `TAVILY_API_KEY`）、`endpoint`、`maxResults`、`timeoutMs`
-- 导出：`createProvider`
+- 导出：`createProvider`；provider 的 `name` 为 `tavily`
 
 ## 使用示例
 
@@ -56,6 +56,7 @@
 
 ## 注意事项
 
-- 缺 key 时**装载不报错**，调用期返回 `WebError('unavailable')`
+- 缺 key 时**装载不报错**，调用期返回 `WebError('unavailable')`，`ctx.web` 随后在进程内将其降权
 - 非 2xx → `WebError('http')`；超时 → `WebError('timeout')`
 - key 只从环境变量读，不进日志
+- 开启 `adaptive` 后可能因近期空结果/错误被排到 DeepSeek 之后或 Serper 之前；默认关闭时始终按组合顺序

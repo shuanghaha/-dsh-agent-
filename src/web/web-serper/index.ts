@@ -52,6 +52,7 @@ function errorMessage(error: unknown): string {
 
 export function createProvider(config: ResolvedConfig): WebProvider {
   return {
+    name: 'serper',
     async search(request: SearchRequest): Promise<SearchResult[]> {
       const apiKey = process.env[config.apiKeyEnv]
       if (!apiKey) {

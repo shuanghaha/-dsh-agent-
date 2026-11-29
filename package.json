@@ -61,6 +61,10 @@
       "types": "./lib/web/web/index.d.ts",
       "default": "./lib/web/web/index.js"
     },
+    "./web-search-backend": {
+      "types": "./lib/web/web-search-backend/index.d.ts",
+      "default": "./lib/web/web-search-backend/index.js"
+    },
     "./web-tavily": {
       "types": "./lib/web/web-tavily/index.d.ts",
       "default": "./lib/web/web-tavily/index.js"

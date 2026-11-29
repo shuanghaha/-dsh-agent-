@@ -52,12 +52,12 @@ export function showHint(rows: number): boolean {
 }
 
 /**
- * 空态像素 logo 只在"够高够宽"时出现，否则只留两行引导。
+ * 空态像素 logo 只在"够高够宽"时出现，否则只留引导行。
  *
- * 阈值来历：logo 5 行高；19 像素 × 2 列 = 38 列宽，加 2 列缩进后留 4 列余量 → 44。
+ * 阈值来历：logo 8 行高（半块渲染，24×16 像素）；24 列 + 2 列缩进 + 余量 → 28。
  */
 export function showLogo(rows: number, columns: number): boolean {
-  return rows >= 28 && columns >= 44
+  return rows >= 26 && columns >= 28
 }
 
 /** 工具详情展开的最大行数，超出以 `… (+N 行)` 收尾。 */

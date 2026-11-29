@@ -100,6 +100,8 @@ test('NO_COLOR 下所有颜色函数退化为恒等，锚点与结构仍在', ()
     for (const paint of [fns.text, fns.dim, fns.faint, fns.orange, fns.blue, fns.yellow, fns.red, fns.green, fns.line]) {
       assert.equal(paint('abc'), 'abc')
     }
+    // 半块像素画的前景+背景组合也必须去色
+    assert.equal(fns.paintCell('#ffd94a', '#6b4423')('▀'), '▀')
     // 去色后唯一的"这是一条工具调用"信号是竖条本身
     assert.equal(fns.toolRow(' read', false), '▌ read')
     assert.equal(fns.toolRow(' read 失败：boom', true), '▌ read 失败：boom')
@@ -116,6 +118,7 @@ test('未设 NO_COLOR 时颜色函数确实产出 ANSI（否则上面的测试�
   try {
     const fns = themeFns('light')
     assert.ok(fns.text('abc').includes('\u001b['), '正常模式下应带 ANSI')
+    assert.ok(fns.paintCell('#ffd94a', '#6b4423')('▀').includes('\u001b['), '半块组合色应带 ANSI')
     assert.ok(fns.toolRow(' read', false).includes('\u001b['))
   } finally {
     if (previous !== undefined) process.env.NO_COLOR = previous

@@ -1,23 +1,23 @@
 # app — TUI 对话界面
 
-> 状态：**设计 v4.3；P1–P5 全部已实现**
+> 状态：**设计 v4.10；P1–P11 全部已实现**
 > 设计规范：[docs/tui.md](../../docs/tui.md)　实现载体：pi-tui（`@earendil-works/pi-tui@1.5.2`）
 
 ## 文件职责
 
 | 文件 | 行数 | 职责 |
 | --- | --- | --- |
-| `index.ts` | 434 | TUI 主循环：配色探测、布局根、轮次登记（跨轮 expand）、会话切换/新建、preset 一致性、命令分发、终端信号 |
+| `index.ts` | 436 | TUI 主循环：配色探测、布局根、轮次登记（跨轮 expand）、会话切换/新建、preset 一致性、命令分发、终端信号 |
 | `editor.ts` | 30 | `BoxedEditor`：把 `Editor` 的直线边框换成圆角对话框 `╭─╮ / ╰─╯` |
-| `mapping.ts` | 260 | AgentEvent → 组件映射：Loader / Markdown 流式 / 工具折叠条 / 详情展开 / 错误三段式 |
+| `mapping.ts` | 273 | AgentEvent → 组件映射：Loader / Markdown 流式 / 工具折叠条 / 详情展开 / 错误三段式 |
 | `tool-view.ts` | 191 | 工具结果呈现：参数摘要（内置措辞 + schema 兜底）、结果量、搜索结果解析与结构化排版 |
 | `commands.ts` | 207 | 斜杠命令注册表：解析、查找、`/help` 生成、11 条内置命令（含 /new、/sessions、/session 切换） |
 | `layout.ts` | 82 | 尺寸断点与行级预算：宽度档位、摘要长度、状态行档位、logo/提示行显隐、expand 跨轮定位与上下文水位（纯函数） |
-| `theme.ts` | 167 | 暗、亮两套色板（含品牌渐变端点）；背景亮度判定；`NO_COLOR`；`paint()`；折叠条与详情块 |
-| `brand.ts` | 211 | 品牌头（三段渐变 + 启动闪光）、像素 logo、空态引导；均按 `render(width)` 自适应 |
+| `theme.ts` | 186 | 暗、亮两套色板（含品牌渐变与 logo 专属色）；背景亮度判定；`NO_COLOR`；`paint()` / `paintCell()`；折叠条与详情块 |
+| `brand.ts` | 280 | 品牌头（三段渐变 + 启动闪光）、半块像素 logo、空态引导；均按 `render(width)` 自适应 |
 | `replay.ts` | 40 | 历史回放：session 事件 → 静态组件序列 |
 
-行数为 2026-11-19 实测值，改动后请同步（AGENTS.md 文档约定）。
+行数为 2026-11-26 实测值，改动后请同步（AGENTS.md 文档约定）。
 
 ## 模块内关系图
 
@@ -186,7 +186,7 @@ node --import tsx/esm src/cli/bin.ts --session work
 - **折叠条必须带 `▌` 强调条**：底色块在亮/暗两种终端上都可能低到看不见，竖条是唯一在 16 色与 `NO_COLOR` 下仍成立的锚点
 - **颜色一律经 `ThemeFns`，不要在模块里直拼 ANSI**：pi-tui 不处理 `NO_COLOR`，任何绕过主题层的 `styleText`/`\x1b[38;2` 都会让去色模式失效（logo 就踩过这个坑）
 - 空态在首条消息与 `/clear` 之间增删，由 `index.ts` 的 `showEmpty` / `hideEmpty` 管理；`/clear` 后要重新加回
-- logo 用前景 `█` 且每像素 2 列：背景色块会被行合成器吃掉（D30）
+- logo 用**半块字符**逐格还原：上下两像素同色时 `█`（纯前景），异色时 `▀`（前景=上、背景=下，经 `paintCell` 组合）；1 像素 = 1 列 × 半行，24×16 位图渲染为 8 行。不要退回「每像素 2 列的前景 `█`」——那会丢掉描边转角与眼中高光（D30 修订）
 - 工具折叠条数据来自 session 事件，**不重复请求**；完整原始数据在 `.local/crawl/*.jsonl`
 - 子代理（task）在各自 session 中运行，本轮不嵌套渲染 TUI——摘要回主界面
 - 运行时切换主题需要重建组件（颜色已烘焙），本版不做

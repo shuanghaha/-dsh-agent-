@@ -32,11 +32,11 @@ test('高度 <20 收起提示行，20 行起保留', () => {
   assert.equal(showHint(24), true)
 })
 
-test('空态 logo 需要同时够高（≥28）够宽（≥44，logo 38 列 + 缩进），否则只留两行引导', () => {
+test('空态 logo 需要同时够高（≥26）够宽（≥28，logo 24 列 + 缩进），否则只留引导行（阈值注释见 layout.ts）', () => {
   assert.equal(showLogo(24, 80), false)
-  assert.equal(showLogo(40, 43), false)
-  assert.equal(showLogo(27, 120), false)
-  assert.equal(showLogo(28, 44), true)
+  assert.equal(showLogo(40, 27), false)
+  assert.equal(showLogo(25, 120), false)
+  assert.equal(showLogo(26, 28), true)
   assert.equal(showLogo(40, 120), true)
 })
 

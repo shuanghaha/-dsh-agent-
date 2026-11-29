@@ -1,34 +1,67 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { visibleWidth } from '@earendil-works/pi-tui'
-import { LOGO_BITMAP, brandLabel, LOGO_COLS, LOGO_ROWS, logoLines, mixHex, sampleGradient } from '../src/app/brand.ts'
+import { LOGO_BITMAP, brandLabel, LOGO_COLS, LOGO_LINES, LOGO_ROWS, logoLines, mixHex, sampleGradient } from '../src/app/brand.ts'
 import { errorAdvice, summarizeJson } from '../src/app/mapping.ts'
 import { themeFns } from '../src/app/theme.ts'
 
-test('DSH 位图尺寸与形状', () => {
-  assert.equal(LOGO_BITMAP.length, LOGO_ROWS)
+test('皮卡丘位图尺寸与形状', () => {
+  assert.equal(LOGO_ROWS, 16)
+  assert.equal(LOGO_LINES, 8)
   for (const row of LOGO_BITMAP) {
     assert.equal(row.length, LOGO_COLS)
-    assert.match(row, /^[01]+$/)
+    assert.match(row, /^[0-6]+$/)
   }
-  // D 的第 1 列在第 2-4 行有竖笔
-  assert.equal(LOGO_BITMAP[1]![0], '1')
-  assert.equal(LOGO_BITMAP[2]![0], '1')
-  // S 的第 1 行是 01111（顶部圆角）
-  const s = LOGO_BITMAP.map((row) => row.slice(7, 12))
-  assert.equal(s[0], '01111')
-  assert.equal(s[2], '01111')
+  // 左耳尖是描边：第 1 行第 3-5 列
+  assert.equal(LOGO_BITMAP[0]!.slice(2, 5), '222')
+  // 眼中高光、腮红、下颌阴影、墨色五官都存在
+  assert.ok(LOGO_BITMAP.some((row) => row.includes('4')))
+  assert.ok(LOGO_BITMAP.some((row) => row.includes('3')))
+  assert.ok(LOGO_BITMAP.some((row) => row.includes('5')))
+  assert.ok(LOGO_BITMAP.some((row) => row.includes('6')))
 })
 
-test('logo 每像素 2 列：5 行 × 38 列，只含块与空格', () => {
-  const lines = logoLines(() => (s: string) => s)
-  assert.equal(lines.length, LOGO_ROWS)
+test('半块渲染逐格还原：同色合 █，异色用 ▀ 带前景+背景', () => {
+  const calls: Array<[string, string | undefined, string]> = []
+  const lines = logoLines(
+    (kind) => `#${kind}`,
+    (fg, bg) => (s) => {
+      calls.push([fg, bg, s])
+      return s
+    },
+    ['11', '12'],
+  )
+  assert.equal(lines.length, 1)
+  assert.deepEqual(calls, [
+    ['#1', undefined, '█'],
+    ['#1', '#2', '▀'],
+  ])
+})
+
+test('logo 半块渲染：8 行 × 24 列，只含半块字符与空格', () => {
+  const lines = logoLines(() => '#fff', () => (s) => s)
+  assert.equal(lines.length, LOGO_LINES)
   for (const line of lines) {
-    assert.equal(visibleWidth(line), LOGO_COLS * 2)
-    for (const ch of line) assert.ok(['█', ' '].includes(ch), `unexpected char ${ch}`)
+    assert.equal(visibleWidth(line), LOGO_COLS)
+    for (const ch of line) assert.ok(['█', '▀', '▄', ' '].includes(ch), `unexpected char ${ch}`)
   }
-  // 第 1 行：D 的顶部 01111（1 像素 = 2 列）→ 2 空格 + 8 块
-  assert.match(lines[0]!, /^  ████████/)
+})
+
+test('六种像素都取到各自的色', () => {
+  const kinds = new Set<string>()
+  logoLines((kind) => {
+    kinds.add(kind)
+    return '#fff'
+  }, () => (s) => s)
+  assert.deepEqual([...kinds].sort(), ['1', '2', '3', '4', '5', '6'])
+})
+
+test('logo 色板明暗两套都保证六色互异', () => {
+  for (const scheme of ['dark', 'light'] as const) {
+    const { logo, red } = themeFns(scheme).palette
+    const colors = [logo.body, logo.outline, logo.shade, logo.eye, logo.ink, red]
+    assert.equal(new Set(colors).size, colors.length, `${scheme} 色板有重复色：${colors.join(', ')}`)
+  }
 })
 
 test('summarizeJson 截断超长参数', () => {

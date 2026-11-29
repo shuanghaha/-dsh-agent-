@@ -37,6 +37,15 @@ export interface Palette {
   surfaceDanger: string
   /** 品牌标签的三段渐变色——全界面**唯一**允许渐变的地方（D36）。 */
   brandStops: readonly [string, string, string]
+  /** 空态像素 logo 的专属色；体色不与语义 `yellow` 共用，避免为像素画调饱和度时动到文本对比。 */
+  logo: {
+    body: string
+    outline: string
+    shade: string
+    eye: string
+    /** 眼、鼻、嘴的墨色；比描边更深，否则五官在体色上糊成一片。 */
+    ink: string
+  }
 }
 
 const DARK: Palette = {
@@ -52,6 +61,7 @@ const DARK: Palette = {
   surface: '#2d2d26',
   surfaceDanger: '#3a2626',
   brandStops: ['#7fb8ff', '#a78bfa', '#f0a6c0'],
+  logo: { body: '#ffd94a', outline: '#6b4423', shade: '#d9a81f', eye: '#ffffff', ink: '#1b1410' },
 }
 
 const LIGHT: Palette = {
@@ -67,6 +77,7 @@ const LIGHT: Palette = {
   surface: '#e5ddc9',
   surfaceDanger: '#f3d9d5',
   brandStops: ['#2f6cb4', '#6b46c1', '#a03060'],
+  logo: { body: '#e6b800', outline: '#4a3220', shade: '#c99a00', eye: '#ffffff', ink: '#2b1c0e' },
 }
 
 export const PALETTES: Record<ColorScheme, Palette> = { dark: DARK, light: LIGHT }
@@ -87,6 +98,11 @@ export interface ThemeFns {
    * 这样 `NO_COLOR` 才不会漏掉某个角落；`NO_COLOR` 下它是恒等函数。
    */
   paint: (hex: string) => (s: string) => string
+  /**
+   * 前景 + 背景组合着色（半块像素画的异色格）：一个字符同时携带上下两半的颜色。
+   * 与 `paint` 一样受 `NO_COLOR` 约束。
+   */
+  paintCell: (fgHex: string, bgHex: string) => (s: string) => string
   /** 当前色板，供需要背景色或组合样式的组件读取。 */
   palette: Palette
   /**
@@ -143,6 +159,9 @@ export function themeFns(scheme: ColorScheme = 'dark'): ThemeFns {
   return {
     palette,
     paint,
+    /** 前景+背景组合（半块像素画的异色格）：一个字符携带上下两半的颜色。 */
+    paintCell: (fgHex: string, bgHex: string) => (s: string) =>
+      color ? styleText(s, { fg: parseColor(fgHex), bg: parseColor(bgHex) }, mode()) : s,
     text: paint(palette.text),
     dim: paint(palette.dim),
     faint: paint(palette.faint),

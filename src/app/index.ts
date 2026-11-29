@@ -126,7 +126,9 @@ export async function startTui(ctx: Context, options: StartTuiOptions): Promise<
   let empty: EmptyState | null = null
   const showEmpty = (): void => {
     if (empty) return
-    empty = new EmptyState(fns, () => terminal.rows)
+    empty = new EmptyState(fns, () => terminal.rows, () => {
+      if (!finished) tui.requestRender()
+    })
     transcript.addChild(empty)
     tui.requestRender()
   }
